@@ -67,6 +67,12 @@ def packed_js_source(packed: str) -> str:
     return base64.b64decode(m.group(1)).decode("utf-8")
 
 
+def cron_time(run: str):
+    from datetime import datetime
+
+    return datetime.strptime(run, "%Y-%m-%d %H:%M:%S UTC")
+
+
 def cron_weekday(run: str) -> int:
     """cron 预览时间形如 '2027-01-04 00:00:00 UTC'，返回 Python weekday（周一=0）。"""
     from datetime import datetime
@@ -117,11 +123,12 @@ CASES = [
                      f"0 未映射到周日: {d['next_runs'][0]}"),
                 d["next_runs"][0])[2]),
 
-    # 预览要跨天，不能 5 条全挤在同一分钟内
+    # 预览必须是真实的时间顺序：每分钟触发 → 相邻两条差 60 秒
     ("/api/cron", {"cron": "* * 4 * *"},
-     lambda d: (need(len({r[:10] for r in d["next_runs"]}) >= 3,
-                     f"预览仍挤在同一天: {d['next_runs'][:2]}"),
-                f"{len(d['next_runs'])} 条 / {len({r[:10] for r in d['next_runs']})} 天")[1]),
+     lambda d: (need([(cron_time(b) - cron_time(a)).total_seconds()
+                      for a, b in zip(d["next_runs"], d["next_runs"][1:])] == [60] * 7,
+                     f"触发序列出现跳变: {d['next_runs'][:3]}"),
+                f"{d['next_runs'][0]} .. {d['next_runs'][-1]}")[1]),
 
     # 字段数写错要给出可读提示
     ("/api/cron", {"cron": "* * 4 **"},

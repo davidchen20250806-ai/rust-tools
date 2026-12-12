@@ -767,7 +767,7 @@ pub fn get_homepage() -> String {
                 <button class="btn" onclick="doCron()">验证 & 预览</button>
             </div>
             <div id="cron-meta" style="font-size:12px; color:#64748b; font-family:ui-monospace,monospace; margin:-8px 0 14px;"></div>
-            <div class="result-card"><div class="result-label">未来执行时间 (UTC)</div><div class="result-val" id="cron-out" style="white-space:pre-line;">...</div></div>
+            <div class="result-card"><div class="result-label">接下来 8 次执行时间 (UTC)</div><div class="result-val" id="cron-out" style="white-space:pre-line;">...</div></div>
         </div>
 
         <div id="git" class="panel">
