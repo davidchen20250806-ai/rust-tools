@@ -355,12 +355,24 @@ pub fn calculate_subnet(ip: &str, cidr: u8) -> SubnetResponse {
                 ),
             };
 
-        let total_hosts = if net.prefix() == 32 {
-            1
+        // 主机位数：IPv4 是 32-prefix，IPv6 是 128-prefix。
+        // 原实现固定用 32-prefix，IPv6 会下溢 panic（debug）/ 得到离谱结果（release）。
+        let host_bits = if net.is_ipv4() {
+            32u32.saturating_sub(net.prefix() as u32)
         } else {
-            2u64.pow(32 - net.prefix() as u32)
+            128u32.saturating_sub(net.prefix() as u32)
         };
-        let usable_hosts = total_hosts.saturating_sub(2);
+        let total_hosts = if host_bits >= 64 {
+            u64::MAX
+        } else {
+            1u64 << host_bits
+        };
+        // /32 与 /128 只有一个地址，/31 与 /127 是点对点（RFC 3021），都可用
+        let usable_hosts = match host_bits {
+            0 => 1,
+            1 => 2,
+            _ => total_hosts.saturating_sub(2),
+        };
 
         SubnetResponse {
             valid: true,
@@ -610,7 +622,10 @@ pub fn process_url(
     if let Ok(u) = url::Url::parse(input) {
         protocol = u.scheme().to_string();
         host = u.host_str().unwrap_or("").to_string();
-        path = u.path().to_string();
+        // 路径按人类可读解码返回（原先直接给 "/a%20b"）
+        path = percent_encoding::percent_decode_str(u.path())
+            .decode_utf8_lossy()
+            .to_string();
         for (k, v) in u.query_pairs() {
             params.push((k.to_string(), v.to_string()));
         }

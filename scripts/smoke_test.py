@@ -163,6 +163,15 @@ CASES = [
                 need(d["broadcast"] == "192.168.1.255", f"broadcast={d['broadcast']}"),
                 "192.168.1.0/24")[2]),
 
+    # /32 是主机地址，可用数应为 1（曾错算成 0）
+    ("/api/subnet", {"ip": "1.2.3.4", "cidr": 32},
+     lambda d: (need(d["usable_hosts"] == 1, f"usable={d['usable_hosts']}"),
+                "1.2.3.4/32")[1]),
+
+    # IPv6 输入不能 panic（原实现 32-prefix 下溢）
+    ("/api/subnet", {"ip": "2001:db8::", "cidr": 64},
+     lambda d: (need(d["valid"] is True, "IPv6 解析失败"), "v6 ok")[1]),
+
     ("/api/md5", {"text": "hello"},
      lambda d: (need(d["md5_32_lower"] == "5d41402abc4b2a76b9719d911017c592",
                      f"md5={d['md5_32_lower']}"), "5d41402a...")[1]),
@@ -199,6 +208,10 @@ CASES = [
     ("/api/url", {"input": "https://example.com/a?b=1"},
      lambda d: (need(d["host"] == "example.com", d["host"]),
                 need(any(k == "b" for k, _ in d["params"]), "参数未解析"), "parsed")[2]),
+
+    # 路径应按人类可读返回，而不是 "/a%20b"
+    ("/api/url", {"input": "https://example.com/a%20b?x=1"},
+     lambda d: (need(d["path"] == "/a b", f"path={d['path']}"), "decoded path")[1]),
 
     ("/api/password", {"length": 20, "uppercase": True, "lowercase": True,
                        "numbers": True, "symbols": True},

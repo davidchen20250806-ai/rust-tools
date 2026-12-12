@@ -8,6 +8,9 @@ mod models;
 mod system;
 mod utils;
 
+#[cfg(test)]
+mod audit_tests;
+
 use models::*;
 
 #[event(fetch)]
