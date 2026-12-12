@@ -911,24 +911,36 @@ pub fn get_homepage() -> String {
         </div>
 
         <div id="ssh-key" class="panel">
-            <h2>SSH 密钥生成 (RSA)</h2>
+            <h2>SSH 密钥生成</h2>
             <div class="row">
-                <select id="ssh-algo" style="flex:1"><option value="2048">RSA 2048-bit</option><option value="4096">RSA 4096-bit</option></select>
-                <input id="ssh-comment" placeholder="user@host (注释)" value="user@example.com" style="flex:1">
+                <select id="ssh-algo" style="flex:1">
+                    <option value="ed25519">Ed25519（推荐 · 现代服务器默认）</option>
+                    <option value="rsa-2048">RSA 2048-bit</option>
+                    <option value="rsa-4096">RSA 4096-bit（较慢）</option>
+                </select>
+                <input id="ssh-comment" placeholder="user@host（注释）" value="user@example.com" style="flex:1">
                 <button class="btn" onclick="doSshKey()">⚙️ 生成密钥对</button>
             </div>
-            <div class="editor-container" style="height:450px">
+            <div class="result-card" style="margin-bottom:14px">
+                <div class="result-label">指纹 (SHA256)</div>
+                <div class="result-val" id="ssh-fp" style="font-family:ui-monospace,SFMono-Regular,monospace; font-size:13px;">-</div>
+            </div>
+            <div class="editor-container" style="height:420px">
                 <div class="editor-box">
-                    <div class="editor-header"><span>私钥 (Private Key - PEM)</span><button class="icon-btn" onclick="copy('ssh-priv')"><svg><use href="#i-copy"></use></svg></button></div>
+                    <div class="editor-header"><span>私钥（OpenSSH 格式）</span><button class="icon-btn" onclick="copy('ssh-priv')"><svg><use href="#i-copy"></use></svg></button></div>
                     <textarea id="ssh-priv" class="editor-content" readonly style="font-size:12px"></textarea>
                 </div>
                 <div class="editor-box">
-                    <div class="editor-header"><span>公钥 (Public Key - OpenSSH)</span><button class="icon-btn" onclick="copy('ssh-pub')"><svg><use href="#i-copy"></use></svg></button></div>
+                    <div class="editor-header"><span>公钥（authorized_keys 一行）</span><button class="icon-btn" onclick="copy('ssh-pub')"><svg><use href="#i-copy"></use></svg></button></div>
                     <textarea id="ssh-pub" class="editor-content" readonly style="font-size:12px"></textarea>
                 </div>
             </div>
             <div class="row" style="justify-content: center;">
                 <button class="btn secondary" onclick="downloadSshKeys()">💾 下载密钥文件</button>
+            </div>
+            <div style="font-size:12px; color:#64748b; margin-top:12px; line-height:1.7;">
+                密钥在浏览器本地生成，不会上传到服务器。私钥保存后请执行 <code>chmod 600</code>；把公钥追加到服务器
+                <code>~/.ssh/authorized_keys</code> 即可免密登录。Ed25519 需要较新的浏览器，若提示不支持请改用 RSA。
             </div>
         </div>
 
@@ -2561,89 +2573,125 @@ enabled = true"></textarea></div><div class="editor-box"><div class="editor-head
         async function doReg() { testRegex(); } // Mapping old call to new logic
         async function doUuid() { try{let d=await post('/uuid',{count:parseInt(document.getElementById('uid-n').value),hyphens:true,uppercase:false});document.getElementById('uid-res').value=d.uuids.join('\n');}catch(e){} }
         
-        // SSH Key Generator Logic
+        // SSH Key Generator Logic（纯浏览器端生成，私钥不出本地）
+        // <ssh-encoder>
+        function sshConcat(...arrs) {
+            const total = arrs.reduce((n, a) => n + a.length, 0);
+            const out = new Uint8Array(total);
+            let off = 0;
+            for (const a of arrs) { out.set(a, off); off += a.length; }
+            return out;
+        }
+        function sshU32(n) {
+            const b = new Uint8Array(4);
+            new DataView(b.buffer).setUint32(0, n >>> 0);
+            return b;
+        }
+        function sshStr(bytes) { return sshConcat(sshU32(bytes.length), bytes); }
+        function sshStrUtf8(str) { return sshStr(new TextEncoder().encode(str)); }
+        function sshB64(bytes) {
+            let s = '';
+            for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+            return btoa(s);
+        }
+        function sshPem(label, bytes) {
+            const body = sshB64(bytes).match(/.{1,70}/g).join('\n');
+            return `-----BEGIN ${label}-----\n${body}\n-----END ${label}-----\n`;
+        }
+        function sshMpint(bytes) {
+            if (bytes.length && (bytes[0] & 0x80)) return sshConcat(new Uint8Array([0]), bytes);
+            return bytes;
+        }
+        function sshB64UrlToBytes(str) {
+            const bin = atob(str.replace(/-/g, '+').replace(/_/g, '/'));
+            const out = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+            return out;
+        }
+        async function sshFingerprint(blob) {
+            const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', blob));
+            return 'SHA256:' + sshB64(hash).replace(/=+$/, '');
+        }
+        function sshPublicLine(type, blob, comment) {
+            return `${type} ${sshB64(blob)}` + (comment ? ` ${comment}` : '');
+        }
+        async function generateEd25519(comment) {
+            const kp = await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']);
+            const pkcs8 = new Uint8Array(await crypto.subtle.exportKey('pkcs8', kp.privateKey));
+            // PKCS#8 末尾 32 字节就是 Ed25519 种子
+            const seed = pkcs8.slice(pkcs8.length - 32);
+            const pub = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
+            const pubBlob = sshConcat(sshStrUtf8('ssh-ed25519'), sshStr(pub));
+            const ck = new Uint32Array(1);
+            crypto.getRandomValues(ck);
+            const priv64 = sshConcat(seed, pub); // OpenSSH 里 ed25519 私钥 = seed || pub
+            let inner = sshConcat(
+                sshU32(ck[0]), sshU32(ck[0]),
+                sshStrUtf8('ssh-ed25519'), sshStr(pub), sshStr(priv64), sshStrUtf8(comment)
+            );
+            const padLen = (8 - (inner.length % 8)) % 8;
+            if (padLen) {
+                const pad = new Uint8Array(padLen);
+                for (let i = 0; i < padLen; i++) pad[i] = i + 1;
+                inner = sshConcat(inner, pad);
+            }
+            const full = sshConcat(
+                new TextEncoder().encode('openssh-key-v1\0'),
+                sshStrUtf8('none'), sshStrUtf8('none'), sshStrUtf8(''), sshU32(1),
+                sshStr(pubBlob), sshStr(inner)
+            );
+            return {
+                privateKey: sshPem('OPENSSH PRIVATE KEY', full),
+                publicKey: sshPublicLine('ssh-ed25519', pubBlob, comment),
+                fingerprint: await sshFingerprint(pubBlob),
+            };
+        }
+        async function generateRsa(bits, comment) {
+            const kp = await crypto.subtle.generateKey(
+                { name: 'RSASSA-PKCS1-v1_5', modulusLength: bits, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+                true, ['sign', 'verify']
+            );
+            const pkcs8 = new Uint8Array(await crypto.subtle.exportKey('pkcs8', kp.privateKey));
+            const privateKey = sshPem('PRIVATE KEY', pkcs8); // PKCS#8，OpenSSH 7.8+ 可直接使用
+            const jwk = await crypto.subtle.exportKey('jwk', kp.publicKey);
+            const pubBlob = sshConcat(
+                sshStrUtf8('ssh-rsa'),
+                sshStr(sshMpint(sshB64UrlToBytes(jwk.e))),
+                sshStr(sshMpint(sshB64UrlToBytes(jwk.n)))
+            );
+            return {
+                privateKey,
+                publicKey: sshPublicLine('ssh-rsa', pubBlob, comment),
+                fingerprint: await sshFingerprint(pubBlob),
+            };
+        }
+        // </ssh-encoder>
         async function doSshKey() {
-            const bits = parseInt(document.getElementById('ssh-algo').value);
-            const comment = document.getElementById('ssh-comment').value;
+            const choice = document.getElementById('ssh-algo').value;
+            const comment = document.getElementById('ssh-comment').value.trim();
             const btn = document.querySelector('#ssh-key .btn');
             const originalText = btn.innerText;
-            
+            if (!window.crypto || !window.crypto.subtle) {
+                toast('当前环境不支持 WebCrypto，请用 HTTPS 或 localhost 打开', 'error');
+                return;
+            }
             try {
-                btn.innerText = "生成中...";
+                btn.innerText = '生成中...';
                 btn.disabled = true;
-                
-                // 1. Generate Key Pair
-                const keys = await window.crypto.subtle.generateKey(
-                    { name: "RSASSA-PKCS1-v1_5", modulusLength: bits, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
-                    true, ["sign", "verify"]
-                );
-
-                // 2. Export Private Key (PKCS#8 -> PEM)
-                const pkcs8 = await window.crypto.subtle.exportKey("pkcs8", keys.privateKey);
-                const privBody = btoa(String.fromCharCode(...new Uint8Array(pkcs8))).match(/.{1,64}/g).join('\n');
-                const privPem = `-----BEGIN PRIVATE KEY-----\n${privBody}\n-----END PRIVATE KEY-----`;
-
-                // 3. Export Public Key (JWK -> OpenSSH)
-                const jwk = await window.crypto.subtle.exportKey("jwk", keys.publicKey);
-                const pubSsh = await jwkToOpenSsh(jwk, comment);
-
-                document.getElementById('ssh-priv').value = privPem;
-                document.getElementById('ssh-pub').value = pubSsh;
-                toast('密钥生成成功');
-            } catch(e) {
+                const res = choice === 'ed25519'
+                    ? await generateEd25519(comment)
+                    : await generateRsa(parseInt(choice.split('-')[1], 10), comment);
+                document.getElementById('ssh-priv').value = res.privateKey;
+                document.getElementById('ssh-pub').value = res.publicKey;
+                document.getElementById('ssh-fp').innerText = res.fingerprint;
+                toast('密钥已生成（本地生成，未上传）');
+            } catch (e) {
                 console.error(e);
-                toast('生成失败: ' + e.message, 'error');
+                toast('生成失败：' + (e.message || e) + '（Ed25519 需较新浏览器，可改用 RSA）', 'error');
             } finally {
                 btn.innerText = originalText;
                 btn.disabled = false;
             }
-        }
-
-        async function jwkToOpenSsh(jwk, comment) {
-            const b64uToBuf = (str) => {
-                const bin = atob(str.replace(/-/g, '+').replace(/_/g, '/'));
-                const buf = new Uint8Array(bin.length);
-                for(let i=0; i<bin.length; i++) buf[i] = bin.charCodeAt(i);
-                return buf;
-            };
-            
-            const e = b64uToBuf(jwk.e);
-            const n = b64uToBuf(jwk.n);
-            const type = "ssh-rsa";
-            
-            // Helper to write [length][data]
-            const parts = [type, e, n];
-            let totalLen = 0;
-            parts.forEach(p => {
-                totalLen += 4; // length field
-                if (typeof p === 'string') totalLen += p.length;
-                else {
-                    totalLen += p.length;
-                    if (p[0] & 0x80) totalLen++; // padding for mpint if MSB set
-                }
-            });
-
-            const buf = new Uint8Array(totalLen);
-            let offset = 0;
-            const view = new DataView(buf.buffer);
-
-            parts.forEach(p => {
-                if (typeof p === 'string') {
-                    view.setUint32(offset, p.length);
-                    offset += 4;
-                    for(let i=0; i<p.length; i++) buf[offset++] = p.charCodeAt(i);
-                } else {
-                    let pad = (p[0] & 0x80) ? 1 : 0;
-                    view.setUint32(offset, p.length + pad);
-                    offset += 4;
-                    if(pad) buf[offset++] = 0;
-                    buf.set(p, offset);
-                    offset += p.length;
-                }
-            });
-
-            const b64 = btoa(String.fromCharCode(...buf));
-            return `${type} ${b64} ${comment}`;
         }
 
         function downloadSshKeys() {
@@ -2657,8 +2705,10 @@ enabled = true"></textarea></div><div class="editor-box"><div class="editor-head
                 a.download = name;
                 a.click();
             };
-            dl(priv, 'id_rsa');
-            setTimeout(() => dl(pub, 'id_rsa.pub'), 500);
+            const isEd = document.getElementById('ssh-algo').value === 'ed25519';
+            const base = isEd ? 'id_ed25519' : 'id_rsa';
+            dl(priv, base);
+            setTimeout(() => dl(pub, base + '.pub'), 500);
         }
 
         async function doJwt() { 

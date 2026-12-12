@@ -90,6 +90,8 @@ def check_homepage() -> None:
         need(n == 1, f'id="k8s" 出现 {n} 次（应为 1）')
         need("nav('git-cheat'" in body, "侧边栏仍缺少 Git 速查表入口")
         need("Git 速查表" in body, "菜单文案缺失")
+        need('id="ssh-key"' in body, "缺少 SSH 密钥生成面板")
+        need('value="ed25519"' in body, "SSH 密钥缺少 Ed25519 选项")
         need(body.count('class="panel') >= 50, "面板数量异常")
         need("</html>" in body, "HTML 未闭合")
     except AssertionError as e:
