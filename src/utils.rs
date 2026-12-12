@@ -174,44 +174,50 @@ fn fail(message: String) -> CronResponse {
 
 /// 采样预览：首日最多取 3 次，之后每天只取首次，避免「每分钟」类表达式
 /// 把 5 条预览全挤在同一段 5 分钟里，让人误以为调度只跑几次。
+fn day_end(day: chrono::NaiveDate) -> DateTime<Utc> {
+    let next = day.succ_opt().unwrap_or(day);
+    let midnight = next.and_hms_opt(0, 0, 0).unwrap();
+    Utc.from_utc_datetime(&midnight) - chrono::Duration::seconds(1)
+}
+
+/// 采样预览：首日最多取 3 次，之后每天只取首次。
+///
+/// 这里不用「逐条遍历再丢弃」的写法：像 `* * 4 1 *` 这种每天触发 1440 次的表达式，
+/// 逐条扫描会吃掉几万次迭代。改成每天取完就把游标直接推到当天末尾，
+/// 由 `Schedule::after` 直接算出下一天的首次触发。
 fn sample_runs(schedule: &Schedule, limit: usize) -> (Vec<DateTime<Utc>>, bool) {
-    let mut runs = Vec::new();
-    let mut first_day = None;
-    let mut first_day_count = 0usize;
-    let mut seen_days = BTreeSet::new();
-    let mut it = schedule.upcoming(Utc);
-    let mut scanned = 0usize;
-    while let Some(dt) = it.next() {
-        scanned += 1;
-        if scanned > 5000 {
+    let mut runs: Vec<DateTime<Utc>> = Vec::new();
+    let mut cursor = Utc::now();
+    let mut first_day: Option<chrono::NaiveDate> = None;
+    let mut first_day_taken = 0usize;
+
+    while runs.len() < limit {
+        let Some(dt) = schedule.after(&cursor).next() else {
             break;
-        }
+        };
         let day = dt.naive_utc().date();
-        let take = match first_day {
+        let on_first_day = match first_day {
             None => {
                 first_day = Some(day);
-                first_day_count = 1;
-                seen_days.insert(day);
                 true
             }
-            Some(fd) if day == fd => {
-                if first_day_count < 3 {
-                    first_day_count += 1;
-                    true
-                } else {
-                    false
-                }
-            }
-            Some(_) => seen_days.insert(day),
+            Some(fd) => fd == day,
         };
-        if take {
-            runs.push(dt);
-            if runs.len() >= limit {
-                break;
-            }
+        runs.push(dt);
+        if on_first_day && first_day_taken < 2 {
+            // 首日继续取后续几次（同一秒不会重复触发，直接以本次时间为游标）
+            first_day_taken += 1;
+            cursor = dt;
+        } else {
+            // 该日采样结束，推到次日 00:00 之前
+            cursor = day_end(day);
         }
     }
-    let more = it.next().is_some();
+
+    let more = runs
+        .last()
+        .map(|last| schedule.after(last).next().is_some())
+        .unwrap_or(false);
     (runs, more)
 }
 
@@ -266,7 +272,7 @@ pub fn check_cron(cron: &str) -> CronResponse {
     }
 
     let hint = if more {
-        format!("仅预览前 {} 次触发，该表达式触发频率更高", runs.len())
+        format!("仅展示前 {} 次，实际还会继续触发（预览按天抽样）", runs.len())
     } else {
         String::new()
     };
@@ -904,7 +910,7 @@ mod cron_tests {
             res.next_runs
         );
         assert!(res.next_runs.len() <= 8);
-        assert!(res.hint.contains("仅预览"), "hint={}", res.hint);
+        assert!(res.hint.contains("仅展示"), "hint={}", res.hint);
     }
 
     #[test]
@@ -947,10 +953,27 @@ mod cron_tests {
     }
 
     #[test]
+    fn yearly_schedule_is_not_truncated() {
+        // 每天 1440 次的表达式，采样不能因为扫描上限被截断
+        let res = check_cron("* * 4 1 *");
+        assert!(res.valid, "{}", res.error);
+        assert_eq!(res.next_runs.len(), 8, "年度表达式应取满 8 条: {:?}", res.next_runs);
+        for r in &res.next_runs {
+            assert_eq!(&r[5..10], "01-04", "触发月份/日期不对: {}", r);
+        }
+        let years: Vec<i32> = res.next_runs.iter().map(|r| r[..4].parse().unwrap()).collect();
+        assert_eq!(years[0], years[1]);
+        assert_eq!(years[1], years[2], "首日应取 3 次");
+        assert_eq!(years[3], years[2] + 1, "之后每天（此处每年）取 1 次");
+        assert_eq!(years[7], years[2] + 5);
+    }
+
+    #[test]
     fn impossible_schedule_is_flagged() {
         let res = check_cron("0 0 31 2 *");
         assert!(res.valid);
         assert!(res.next_runs.is_empty());
         assert!(res.hint.contains("永远不会触发"), "hint={}", res.hint);
     }
+
 }
