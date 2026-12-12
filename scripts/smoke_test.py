@@ -262,10 +262,20 @@ CASES = [
                  "wide": True, "threads": False, "user": "", "pid": ""},
      lambda d: (need(d["command"].startswith("ps"), d["command"]), d["command"])[1]),
 
+    # 选项必须在过滤表达式之前，原语之间用 and 连接
     ("/api/tcpdump", {"interface": "eth0", "protocol": "tcp", "host": "1.1.1.1",
                       "port": "80", "verbose": True, "ascii": False, "hex": False,
                       "write_file": "", "count": "10"},
-     lambda d: (need("tcpdump" in d["command"], d["command"]), d["command"])[1]),
+     lambda d: (need(d["command"] == "tcpdump -i eth0 -v -c 10 tcp and host 1.1.1.1 and port 80",
+                     d["command"]), d["command"])[1]),
+
+    # port=all 不能生成 "port all"；tcp 与 host 要用 and 连接
+    ("/api/tcpdump", {"interface": "eth0", "protocol": "tcp", "host": "192.168.2.99",
+                      "port": "all", "verbose": False, "ascii": False, "hex": False,
+                      "write_file": "", "count": "100"},
+     lambda d: (need("port all" not in d["command"], d["command"]),
+                need(d["command"] == "tcpdump -i eth0 -c 100 tcp and host 192.168.2.99",
+                     d["command"]), "user case")[2]),
 
     ("/api/git", {"cmd": "commit", "target": "", "msg": "test", "remote": "origin",
                   "branch": "main", "opt_force": False, "opt_rebase": False,

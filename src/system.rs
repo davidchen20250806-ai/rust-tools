@@ -674,49 +674,55 @@ pub fn generate_sed(
 }
 
 pub fn generate_tcpdump(req: &crate::models::system::TcpdumpRequest) -> TcpdumpResponse {
-    let interface = &req.interface;
-    let protocol = &req.protocol;
-    let host = &req.host;
-    let port = &req.port;
-    let verbose = req.verbose;
-    let ascii = req.ascii;
-    let hex = req.hex;
-    let write_file = &req.write_file;
-    let count = &req.count;
+    let interface = req.interface.trim();
+    let protocol = req.protocol.trim();
+    let host = req.host.trim();
+    let port = req.port.trim();
+    let write_file = req.write_file.trim();
+    let count = req.count.trim();
+
+    // tcpdump 的选项必须写在过滤表达式之前，否则 "-c 100" 会被当成表达式的一部分
     let mut cmd = String::from("tcpdump");
-    if !interface.trim().is_empty() {
+    if !interface.is_empty() {
         cmd.push_str(" -i ");
-        cmd.push_str(interface.trim());
+        cmd.push_str(interface);
     }
-    if !protocol.trim().is_empty() && protocol != "all" {
-        cmd.push(' ');
-        cmd.push_str(protocol.trim());
-    }
-    if !host.trim().is_empty() {
-        cmd.push_str(" host ");
-        cmd.push_str(host.trim());
-    }
-    if !port.trim().is_empty() {
-        cmd.push_str(" port ");
-        cmd.push_str(port.trim());
-    }
-    if verbose {
+    if req.verbose {
         cmd.push_str(" -v");
     }
-    if ascii {
+    if req.ascii {
         cmd.push_str(" -A");
     }
-    if hex {
+    if req.hex {
         cmd.push_str(" -X");
     }
-    if !write_file.trim().is_empty() {
+    if !write_file.is_empty() {
         cmd.push_str(" -w ");
-        cmd.push_str(write_file.trim());
+        cmd.push_str(write_file);
     }
-    if !count.trim().is_empty() {
+    if !count.is_empty() {
         cmd.push_str(" -c ");
-        cmd.push_str(count.trim());
+        cmd.push_str(count);
     }
+
+    // 过滤表达式：用 and 连接各原语。
+    // 不能写 "tcp host x"（libpcap 会报 "'tcp' modifier applied to host"），
+    // "tcp and host x" 才是合法写法；port 为空或 all 时不能输出 "port all"。
+    let mut terms: Vec<String> = Vec::new();
+    if !protocol.is_empty() && protocol != "all" {
+        terms.push(protocol.to_string());
+    }
+    if !host.is_empty() {
+        terms.push(format!("host {}", host));
+    }
+    if !port.is_empty() && port != "all" {
+        terms.push(format!("port {}", port));
+    }
+    if !terms.is_empty() {
+        cmd.push(' ');
+        cmd.push_str(&terms.join(" and "));
+    }
+
     TcpdumpResponse { command: cmd }
 }
 

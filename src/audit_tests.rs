@@ -459,12 +459,51 @@ fn more_shell_generators() {
     }))
     .unwrap();
     let r = system::generate_tcpdump(&req);
-    assert!(r.command.contains("tcpdump -i eth0"), "{}", r.command);
-    assert!(r.command.contains("port 80"), "{}", r.command);
-    assert!(r.command.contains("-c 10"), "{}", r.command);
+    assert_eq!(r.command, "tcpdump -i eth0 -c 10 tcp and host 10.0.0.1 and port 80");
 
     let req: AnsibleRequest = serde_json::from_value(json!({})).unwrap();
     let yaml = generate_ansible_yaml(&req);
     assert!(yaml.contains("hosts:"), "{}", yaml);
     assert!(yaml.contains("tasks:"), "{}", yaml);
+}
+
+
+#[test]
+fn tcpdump_command_is_valid() {
+    // 用户的真实输入：protocol=tcp, host=192.168.2.99, port=all, count=100
+    let req: TcpdumpRequest = serde_json::from_value(json!({
+        "interface": "eth0", "protocol": "tcp", "host": "192.168.2.99", "port": "all",
+        "verbose": false, "ascii": false, "hex": false, "write_file": "", "count": "100"
+    }))
+    .unwrap();
+    let cmd = system::generate_tcpdump(&req).command;
+    // 选项在前、过滤表达式在后；不能出现 "port all"；不能写 "tcp host x"
+    assert_eq!(cmd, "tcpdump -i eth0 -c 100 tcp and host 192.168.2.99");
+
+    // 只有端口
+    let req: TcpdumpRequest = serde_json::from_value(json!({
+        "interface": "eth0", "protocol": "all", "host": "", "port": "443",
+        "verbose": false, "ascii": false, "hex": false, "write_file": "", "count": ""
+    }))
+    .unwrap();
+    assert_eq!(system::generate_tcpdump(&req).command, "tcpdump -i eth0 port 443");
+
+    // 完全没有过滤条件时，命令行以选项结尾
+    let req: TcpdumpRequest = serde_json::from_value(json!({
+        "interface": "any", "protocol": "all", "host": "", "port": "",
+        "verbose": true, "ascii": false, "hex": false, "write_file": "cap.pcap", "count": "5"
+    }))
+    .unwrap();
+    assert_eq!(system::generate_tcpdump(&req).command, "tcpdump -i any -v -w cap.pcap -c 5");
+
+    // 若本机 tcpdump 能编译过滤器（需权限），再让 libpcap 校验一次语法
+    for filter in ["tcp and host 192.168.2.99", "port 443", "tcp and port 80"] {
+        if let Ok(out) = std::process::Command::new("tcpdump").args(["-d", filter]).output() {
+            let err = String::from_utf8_lossy(&out.stderr);
+            // 沙箱/无权限时无法创建设备，跳过
+            if !err.contains("Operation not permitted") && !err.contains("Permission denied") {
+                assert!(out.status.success(), "tcpdump 拒绝过滤器 {:?}: {}", filter, err);
+            }
+        }
+    }
 }
