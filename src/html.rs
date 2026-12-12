@@ -2383,7 +2383,11 @@ enabled = true"></textarea></div><div class="editor-box"><div class="editor-head
           }
           try {
             let d=await post('/cron',{cron:v});
-            meta.innerText = d.valid && d.normalized ? '已归一化为 6 段：'+d.normalized : '';
+            const segs = v.split(/\s+/).filter(Boolean).length;
+            meta.innerText = !d.valid || !d.normalized ? ''
+              : segs === 5
+                ? '秒 分 时 日 月 周 = ' + d.normalized + '（首位 0 是补齐的秒字段，不影响原 5 段含义）'
+                : '秒 分 时 日 月 周 = ' + d.normalized;
             if(d.valid){
               let lines=d.next_runs.slice();
               if(d.hint) lines.push('', 'ℹ '+d.hint);
