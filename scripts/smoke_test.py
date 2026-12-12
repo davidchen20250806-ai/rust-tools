@@ -8,7 +8,9 @@
 退出码：0 全部通过；1 有失败项。
 """
 
+import base64
 import json
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -56,6 +58,13 @@ def need(cond, msg):
 
 def s(x) -> str:
     return x if isinstance(x, str) else json.dumps(x, ensure_ascii=False)
+
+
+def packed_js_source(packed: str) -> str:
+    """从 JS 打包输出里取出 Base64 段并还原成源码。"""
+    m = re.search(r'atob\("([^"]+)"\)', packed)
+    need(m is not None, "输出里没有 atob(...) 打包段")
+    return base64.b64decode(m.group(1)).decode("utf-8")
 
 
 def cron_weekday(run: str) -> int:
@@ -124,6 +133,11 @@ CASES = [
     ("/api/cron", {"cron": "0 0 31 2 *"},
      lambda d: (need("永远不会触发" in d["hint"], "未提示永不触发"),
                 "flagged")[1]),
+
+    ("/api/js-enc", {"js": "console.log('你好 🦀');"},
+     lambda d: (need(packed_js_source(d["result"]) == "console.log('你好 🦀');",
+                     "还原结果与源码不一致"),
+                "packed")[1]),
 
     ("/api/subnet", {"ip": "192.168.1.10", "cidr": 24},
      lambda d: (need(d["network"] == "192.168.1.0", f"network={d['network']}"),

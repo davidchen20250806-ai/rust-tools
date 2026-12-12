@@ -1101,6 +1101,10 @@ pub fn get_homepage() -> String {
                 </div>
             </div>
             <button class="btn" style="width:100%" onclick="doJsEnc()">🔒 执行混淆</button>
+            <div style="font-size:12px; color:#64748b; margin-top:12px; line-height:1.7;">
+                输出为 Base64 打包代码（UTF-8 + TextDecoder 还原），可直接放进 script 运行，支持中文和 emoji。
+                若目标页面 CSP 禁止 <code>unsafe-eval</code>，请直接使用源码。
+            </div>
         </div>
 
         <div id="yaml" class="panel"><h2>YAML 转 TOML</h2><div class="editor-container"><div class="editor-box"><div class="editor-header">YAML 输入</div><textarea id="yaml-input" class="editor-content" placeholder="# 示例 YAML

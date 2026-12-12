@@ -120,16 +120,54 @@ pub fn convert_unit(value: f64, type_: &str, from: &str, to: &str) -> UnitRespon
     }
 }
 
+/// 把源码打包成可通过 eval 还原的片段。
+///
+/// 不要再用 `String.fromCodePoint(...)` 展开：V8 对函数调用的参数个数上限是 65535，
+/// 超过就直接是语法错误（SyntaxError），几万字符的脚本根本跑不起来。
+/// 这里改成 Base64（UTF-8）+ TextDecoder 还原，没有参数数量限制，体积约 1.34 倍。
 pub fn obfuscate_js(js: &str) -> String {
-    let mut res = String::from("eval(String.fromCodePoint(");
-    let mut first = true;
-    for c in js.chars() {
-        if !first {
-            res.push(',');
-        }
-        res.push_str(&format!("{}", c as u32));
-        first = false;
+    use base64::{engine::general_purpose, Engine as _};
+    let encoded = general_purpose::STANDARD.encode(js.as_bytes());
+    format!(
+        "(function(){{var s=atob(\"{}\"),b=new Uint8Array(s.length);for(var i=0;i<s.length;i++)b[i]=s.charCodeAt(i);(0,eval)(new TextDecoder().decode(b));}})();",
+        encoded
+    )
+}
+
+#[cfg(test)]
+mod js_enc_tests {
+    use super::*;
+    use base64::engine::general_purpose;
+    use base64::Engine as _;
+
+    fn packed_source(packed: &str) -> String {
+        let start = packed.find("atob(\"").expect("输出里没有 atob") + 6;
+        let end = start + packed[start..].find('"').unwrap();
+        String::from_utf8(general_purpose::STANDARD.decode(&packed[start..end]).unwrap()).unwrap()
     }
-    res.push_str("));");
-    res
+
+    #[test]
+    fn roundtrips_unicode_source() {
+        let src = "function hello(name) {\n  console.log(`你好, ${name} 🦀`);\n}\nhello('世界');\n";
+        let packed = obfuscate_js(src);
+        assert!(packed.starts_with("(function(){var s=atob(\""));
+        assert!(!packed.contains("hello"), "源码不应明文出现");
+        assert_eq!(packed_source(&packed), src);
+    }
+
+    #[test]
+    fn handles_large_source_without_argument_limit() {
+        // 旧实现把每个字符都做成 fromCodePoint 的参数，>65535 个直接语法错误
+        let src = "var counter1234 = 1;\n".repeat(6000);
+        assert!(src.chars().count() > 65535);
+        let packed = obfuscate_js(&src);
+        assert!(
+            packed.len() < src.len() * 2,
+            "体积膨胀过多: {} -> {}",
+            src.len(),
+            packed.len()
+        );
+        assert_eq!(packed_source(&packed), src);
+    }
+
 }
