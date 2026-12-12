@@ -921,6 +921,9 @@ pub fn get_homepage() -> String {
                 <input id="ssh-comment" placeholder="user@host（注释）" value="user@example.com" style="flex:1">
                 <button class="btn" onclick="doSshKey()">⚙️ 生成密钥对</button>
             </div>
+            <div class="row">
+                <input id="ssh-pass" type="password" placeholder="私钥密码（可选，留空则不加密；加密后每次使用都要输入）" autocomplete="new-password" style="flex:1">
+            </div>
             <div class="result-card" style="margin-bottom:14px">
                 <div class="result-label">指纹 (SHA256)</div>
                 <div class="result-val" id="ssh-fp" style="font-family:ui-monospace,SFMono-Regular,monospace; font-size:13px;">-</div>
@@ -940,7 +943,8 @@ pub fn get_homepage() -> String {
             </div>
             <div style="font-size:12px; color:#64748b; margin-top:12px; line-height:1.7;">
                 密钥在浏览器本地生成，不会上传到服务器。私钥保存后请执行 <code>chmod 600</code>；把公钥追加到服务器
-                <code>~/.ssh/authorized_keys</code> 即可免密登录。Ed25519 需要较新的浏览器，若提示不支持请改用 RSA。
+                <code>~/.ssh/authorized_keys</code> 即可免密登录。填写「私钥密码」会用 bcrypt + AES-256-CTR 加密私钥
+                （与 <code>ssh-keygen -N</code> 等价），之后每次使用需输入该密码。Ed25519 需要较新的浏览器，若提示不支持请改用 RSA。
             </div>
         </div>
 
@@ -2575,6 +2579,117 @@ enabled = true"></textarea></div><div class="editor-box"><div class="editor-head
         
         // SSH Key Generator Logic（纯浏览器端生成，私钥不出本地）
         // <ssh-encoder>
+        // ---- Blowfish / bcrypt_pbkdf（OpenSSH 私钥加密用，常量是 π 的十六进制展开）----
+        const SSH_BF_B64 = 'JD9qiIWjCNMTGYouA3BzRKQJOCIpnzHQCC76mOxObIlFKCHmONATd75UZs806QxswKwpt8l8UN0/hNW1tUcJF5IW1dmJefsb0TELppjftawv/XLb0Brft7jhr+1qJn6WunyQRfEsf5kkoZlHs5Fs9wgB8uKFjvwWY2kg2HFXTmmkWP6j9JM9fg2VdI9yjrZYcYvNWIIVSu57VKQdwlpZtZww1Tkq8mATxdGwIyhghfDKQXkYuNs474553LBgOhgObJ4Oi7Aeij7XFXfBvTFLJ3ivL9pVYFxg5lUl86pVq5RXSJhiY+gUQFXKOWoqqxC2tMxcNBFB6M6hVIavfHLpk7PuFBFjb7wqK6nFXXQYMfbOXD4Wm4eTHq/WujNsJM9cejJTgSiVhnc7j0iYa0u5r8S/6BtmKCGTYdgJzPshqZFIfKxgXeyAMu+EXV3phXWx3CYjAutlG4gjiT6B05asxQ9tb/OD9EI5LgtEgqSEIARpyPBKnh+bXiHGaEL26WyaZwycYavTiPBqUaDS2FQvaJYPpyirUTOjbu8LbBN6O+S6O/BQfvsqmKHxZR05rwF2ZspZPoJDDoiM7oYZRW+ftH2EpcM7i16+4G912IXBIHNAGkSfVsFqpk7TqmI2P3cGG/7fckKbAj030Nck0AoSSNsP6tNJ8cCbB1NyyYCZG3sl1HnY9uje9+P+UBq2eUw7l2zgvQTABrrBqU+2QJ9gxF5cnsIZaiRjaPtvrz5sU7UTObLrO1Lsb238UR+bMJUszIFFRK9evQm+49AE3jNK/WYPKAcZLkuzwMuoV0XIdA/SC185udP721V5wL0aYDIK1qEAxkAscnlnnyX++x+jzI6l6fjbMiL4PHUW3/1haxUvUB7IrQVSqzI9tfr9I4dgUzF7SD4A34KeXFe7ym+MoBqHVi7fF2nb1UKo9ih+/8OsZzLGjE9Vc2lbJ7C7yljI4f+jXbjwEaAQ+j2Y/SGDuEr8tWwt0dNbmlPkebb4RWXSjkm8S/uXkOHd8tqky34zYvsTQc7kxujvIMraNndMAdB+nv4r8R+0ldvaTa6QkZjqrY5xa5PVoNCO0dCvxyXgjjxbL451lLeP9uL78hIrZIiIuBKQDfAcT61eoGiPwxzRz/GRs6jBrS8vIhi+Dhd36nUt/osCH6HloMwPtW906Bis89bOieKZtKhP4P0T4Ld8xDuB0q2o2RZfomaAlXcFk8xzFCEaFHfmrSBld7X6hsdUQvX7nTXP682vDHs+iaDWQRvTrh5+SQAlDi0gcbNeImgAu1e44K8kZDab8Am5HlVjkR1Z36aqeMFDidlaU38gfVuiAuW5xYMmA3Zilc+pEcgZaE5zSkGzRy3KexSpShtRAFKaUykV1g9XP7ybxuQrYKR2geZ0AAi6b7VXG+kf8pbsayoN2RW2Y2Uh57n5tv80BS7FhVZkU7AtXamfj6EIukeZboUHakt6cOm1sylE23UJLsQZJiOtbqawSafffZzuYLiP7bJm7KqMcWmaF/9WZFJswrGe4Rk2AqV1CUwpoFkTQOQYOj4/VJiaW0KdZWuP5NaZ9z/WodKcB+/oMPVNLTjm8CVdwUzdIIaEcOsmY4LpxgIezF4JaGs/PrrvyTyXGBRranChaH81hFKg4oa3nFMFqlAHNz4HhBx/3q5cjn1E7FcW8riwOto38FAMDfAcHwQCALP/rgz1Gjy1dLIlg3pY3AkhvdGRE/l8qS/2lDJHcyL1RwE65eWBN8La3Mi1djSa892nqURhRg/QAw7syMc+pHUeQeI4zZk76g4vMoC7oRg+szFOVIs4T225CG9CDQP2CgS/LLgSkCSXfHlWebByvK+Jr96adx/ZkwgQs4uuEtzPPy5VEnIfLmtxJFAa3eafhM2HelhHGHQI2he8n5q86Ut9jOx67DrbhR36YwlDZsRkw9LvHBhHMhXZCN1DOzckwroWEqFNQyplxFFQlAACEzrk3XHf+J4QMU5Vgax31l8RGZsENVbx16PHazwRGDtZJKUJ8o/m7Zfx+/qeur8sHhU8bobjRXDq6W+xhg5eClo+KrN3H+ccTj0G+ill3LmZ5x0PgD6J1lJmyCUuTMl4nBCzasYVDrqU4up4pfw8Ux4KLfTy906nNh0rPRk5Jg8ZwnlgUiOnCPcTErbrrf5u6sMfZuO8RZWme8iDsX830QGM/yjDMt3vvmxapWVYIYVoq5gC7s6lD9svlTsq732tW24vhBUhtigpB2Fw7N1HdWGfFRATzKgw62G9lgM0/h6qA2PPtXNckExwojnVnp4Ly6reFO7MhrxgYiynnKtcq7LzhG5kix6vGb3wyqAjabllWrtQQGhaMjwqtLMxnunVwCG495tUCxmHX6CZlfeZfmI9faj4N4ial+MtdxHtk18WaBKBDjWIKcfmH9aW3t+heFi6mVf1hKUbInJjm4PD/xrCRpbNswrrUy4wVI/ZSORtvDEoWOvy7zTG/+r+KO1h7nw8c11KFNnoZLfjQhBdFCA+E+BF7uK2o6qr6ttsTxX6y0/Qx0L0Qu9qu7VlTzsdQc0hBdgeeZ6GhU3H5EtHaj2BYlDPYqHyW40mRvyIg6DBx7ajfxUkw2nLdJJHhIoLVpKyhQlbvwCtGUidFGKxdCOCDgBYQo0qDFX16h2t9D4jP3BhM3Lwko2TfkHWX+zxbCI723zeN1nL7nRgQIXyp853Mm6mB4CEGfhQnujv2FVh2Zc1qWmnqsUMBsJaBKv8gAvK3J5Eei7DRTSE/dVnBQ4ensnbc9vTEFWIzWdf2nnjZ0NAxcQ0ZXE+ONg9KPie8W3/IBU+IeePsD1K5uOfK9uDrffpPVpolIFA9/ZMJhyUaSk0QRUg93YC1Pe89Gsu1KIAaNQIJHEzIPRqQ7fUt1AAYa8eOfYulyRFRhQhT3S/i4hATZX8HZa1ka9w9N3TZqAvRb+8CewDvZeFf6xt0DHLhQSW6yezVf05QdolR+arygqaKFB4JVMEKfQKLIba6bZt+2jcFGLXSGkAaA7ApCehje5PP/6i6IetjLWM4AZ69Na2qs4efNM3X+zOeKOZQGsqQiD+njXZ84W57jnXqzsSTosdyfr3S20YViajZjHq45eyOm76dN1bQzJoQef3yngg+/sK9U7Y/rOXRUBWrLpIlSdVUzo6IIONh/5rqbfQlpVLVahnvKEVmljMqSljmeHbM6YqSlY/MSX5XvR+HJApMXz9+OgCBCcvcIC7FVwFKCzjlcEVSOTGbSJIwRM/xw+G3Af5ye5BBB8PQEd5pF2IbhcyX1Hr1ZvA0fK8wY9BETVkJXt4NGAqnGDf+OijH2NsGw4StMIC4TKer2ZP0crRgRVrI5XgMz6S4TskC2LuvrkihbKiDua6DZnecgyMLaL3KNASeEWVt5T9ZH0IYufM9fBUSaNvh31I+sOd/SfzPo0eCkdjQZku/3Q6b26r9Pj9N6gS3GCh6934mRvhTNtuaw3Ge1UQbWcsNydl1Dvc0OgE8SkNx8wA/6O1OQ+SaQ/tC2Z7n/vO232coJHPC9kVXqO7Ey+IUVutJHuUeb92O9brNzkus8wRWXmAJuKX9C4xLWhCrafGais7EnVMzHgu8RxqEkI3t5JR5wahu+ZL+2NQGmsQGBHK7fo9Jb3Y4uHDyURCFlkKEhOG2QzsbtWr6ipkr2dO2oaoX76/6Yhk5MP+nbyAV/D3wIZgeHv4YANgTdH9g0b2OB+wd0WuBNc2/MyDQmsz8B6rcbCAQYc8AF5fd6BXvr3oriRVRkKZv1guYU5Y9I/y3f2i9HTvOIeJvcJTZvnDyLOOdLR18lVG/Nm5eusmYYsd34SEag55kV+V4kZuWY4gtFdwjNVVkckC3ky5C6zhu4IF0BGoYkh1dKmet38ZtuCp3AlmLQmhxDJGM+haHwIJ8L6MSpmgJR1u/hAauT0dC6Wk36GG8g8oaPFp3Lfag1c5Bv6h4s6bT81/UlARXgGnBoP6oAK1xA3m0Cea+Iwndz+GQcNgTAZhqAa18Bd6KMD1huAAYFiqMNx9YhHmntcjOOpjU8LdlMLCFjS7y+5WkLy23uv8faHOWR12bwXkCUt8AYg5cgo9fJJ8JIbjcl9yTZ25GsFbtNOeuPztVFV4CPyltdg9fNNNrQ/EHlDvXrFh5viihRTZbFETPG/Vx+dW4U7ENiq/zt3GyDfXmjI0kmOCEmcO+o5AYADgOjnON9P69c+rwnc3WsUtG1ywZ55PozdC04InQJm8m77VEY6dvw9zFdYtHH7HAMR7t4wbayGhkEWybrG+ajZutFdIqy+8lG55xqN20mVJwshTD/juRo3efdVzCh1M0E3GKTm726m6RlCslSbovl7jBKH61fBqLVGaY++M4pqG7iLAicK4QyQu9qUeA6qc8tCkg8Bhupvpak2P5RVQumRb1igmovmnOjrhS6mVhu9VYunHL+/T91L32j8Eb2l3+gpZgOSpFYewhgGbCeatOz7lk+mQ/VqeNNeXLPC32QIri1GW1aw6AX2mfdHPPtZ8fS0oH58lz63yuJta1rRyWoj1TOAprHHgGaXmR7Cs/e2T+pvo08SNKDtXzPjVZil5Ey4oeF8Bke11YFX3lg5E49NejBUFbdSI9G26A6FhJQVk8L3D654VPJBXopcnGuypOgcqGz9tmx5jIfX1nGb7JtzzGXUz2SixVf31A1Y0goq6PLsoUXcRwgrZ+KvMUWfMrZJfTegXUTgw3I43nVhikyD5kep6kML7PnvOUSHOZHdPvjKotuN+wyk9RkjeU2lkE+aAoq4IEN1tsiRphS39CQchZrOaRgpkRcDdWGzezxwgyK5bvvfdG1iNQMzSAX9rtOO73aJqfjpZ/0U+NQpEvLTN1XLqzqj6ZIS7jWYSrr88b0fSm+RjVC9dnq7Cdxv2TmNwdA4NjedbE1f4chZxr1N9XUBAywhOtOLMNNJGagEVr4ThsAQolZg6HQa4n7TObqBIbz87gjUgq4IBGh1LJ3In+GEVYLHnkz/cuzp5KzRFJb2giDnhUc55Sy8yybegH7rJ4BzIfrzH0fbPARHDoeiqxxqQh0nUT72a0Nrey9UK2jgDOcMqxpE2Z435MXzgsStP955Zt0P1uzry1Rn/J9lFnL+XIiwV5vwqD5H8cZuUFSX65ZNhzrac68KoZFkSuqjRtsEHXuMFagwQ0lBlywOkQuDsbg4WmNs7TJigvjJ46WSfH5Uy4NOS39OgNCuJcfIeGwp0QUujNIzFvnEgw3Yy2N81n42bmS8u5gtvRw/j8R3lTNpUHtrYkc5iec/NPn5vFhixZv0sHQWEj9LF9vsimfUj81emMnYjk6g1MVbMzQKs8IFiWnXrtW4WNpeI0nPM3pZikoG5SdBMUJAbccZWFObGx70yehQKReHQBsPye5rJqlP9YqgPALslv+I1vdL2cRJpBbIEAiK2y898zXacK1MRPsAWQOPTOKu9YCVHrfC6OCCc90bOdnevocUgdWBghcv+Torojdh6qvmwTPmqfhlIwlwC+4qMAcNq5Nbr4fmQ1PhpplzeoD8JJS3CCOaft05hMs534ltXj9/jOsNy5g==';
+        const SSH_BF_ORIG_P = new Uint32Array(18);
+        const SSH_BF_ORIG_S = [0, 1, 2, 3].map(() => new Uint32Array(256));
+        const SSH_BF_P = new Uint32Array(18);
+        const SSH_BF_S = [0, 1, 2, 3].map(() => new Uint32Array(256));
+        (function sshLoadConstants() {
+            const bin = atob(SSH_BF_B64);
+            const bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            const dv = new DataView(bytes.buffer);
+            let o = 0;
+            for (let i = 0; i < 18; i++, o += 4) SSH_BF_ORIG_P[i] = dv.getUint32(o);
+            for (let s = 0; s < 4; s++) for (let i = 0; i < 256; i++, o += 4) SSH_BF_ORIG_S[s][i] = dv.getUint32(o);
+        })();
+        function sshBfReset() {
+            SSH_BF_P.set(SSH_BF_ORIG_P);
+            for (let s = 0; s < 4; s++) SSH_BF_S[s].set(SSH_BF_ORIG_S[s]);
+        }
+        function sshBF(x) {
+            const a = (x >>> 24) & 255, b = (x >>> 16) & 255, c = (x >>> 8) & 255, d = x & 255;
+            return ((((SSH_BF_S[0][a] + SSH_BF_S[1][b]) >>> 0) ^ SSH_BF_S[2][c]) + SSH_BF_S[3][d]) >>> 0;
+        }
+        function sshEncipher(xl, xr) {
+            xl = (xl ^ SSH_BF_P[0]) >>> 0;
+            for (let i = 1; i <= 16; i += 2) {
+                xr = (xr ^ (sshBF(xl) ^ SSH_BF_P[i])) >>> 0;
+                xl = (xl ^ (sshBF(xr) ^ SSH_BF_P[i + 1])) >>> 0;
+            }
+            return [(xr ^ SSH_BF_P[17]) >>> 0, xl >>> 0];
+        }
+        function sshWords(bytes) {
+            const w = [];
+            for (let i = 0; i < bytes.length; i += 4) {
+                w.push(((bytes[i] << 24) | (bytes[i + 1] << 16) | (bytes[i + 2] << 8) | bytes[i + 3]) >>> 0);
+            }
+            return w;
+        }
+        function sshExpand0(key) {
+            const kw = sshWords(key);
+            for (let i = 0, j = 0; i < 18; i++, j++) SSH_BF_P[i] = (SSH_BF_P[i] ^ kw[j % kw.length]) >>> 0;
+            let l = 0, r = 0;
+            for (let i = 0; i < 18; i += 2) { [l, r] = sshEncipher(l, r); SSH_BF_P[i] = l; SSH_BF_P[i + 1] = r; }
+            for (let s = 0; s < 4; s++) for (let i = 0; i < 256; i += 2) { [l, r] = sshEncipher(l, r); SSH_BF_S[s][i] = l; SSH_BF_S[s][i + 1] = r; }
+        }
+        function sshExpandState(data, key) {
+            const kw = sshWords(key);
+            for (let i = 0, j = 0; i < 18; i++, j++) SSH_BF_P[i] = (SSH_BF_P[i] ^ kw[j % kw.length]) >>> 0;
+            const dw = sshWords(data);
+            let l = 0, r = 0, d = 0;
+            for (let i = 0; i < 18; i += 2) {
+                l = (l ^ dw[d % dw.length]) >>> 0; d++;
+                r = (r ^ dw[d % dw.length]) >>> 0; d++;
+                [l, r] = sshEncipher(l, r);
+                SSH_BF_P[i] = l; SSH_BF_P[i + 1] = r;
+            }
+            for (let s = 0; s < 4; s++) for (let i = 0; i < 256; i += 2) {
+                l = (l ^ dw[d % dw.length]) >>> 0; d++;
+                r = (r ^ dw[d % dw.length]) >>> 0; d++;
+                [l, r] = sshEncipher(l, r);
+                SSH_BF_S[s][i] = l; SSH_BF_S[s][i + 1] = r;
+            }
+        }
+        async function sshSha512(data) {
+            return new Uint8Array(await crypto.subtle.digest('SHA-512', data));
+        }
+        function sshBcryptHash(sha2pass, sha2salt) {
+            sshBfReset();
+            sshExpandState(sha2salt, sha2pass);
+            for (let i = 0; i < 64; i++) { sshExpand0(sha2salt); sshExpand0(sha2pass); }
+            const cd = sshWords(new TextEncoder().encode('OxychromaticBlowfishSwatDynamite'));
+            for (let k = 0; k < 64; k++) {
+                for (let i = 0; i < 8; i += 2) {
+                    const [l, r] = sshEncipher(cd[i], cd[i + 1]);
+                    cd[i] = l; cd[i + 1] = r;
+                }
+            }
+            const out = new Uint8Array(32);
+            for (let i = 0; i < 8; i++) {
+                out[4 * i] = cd[i] & 255;
+                out[4 * i + 1] = (cd[i] >>> 8) & 255;
+                out[4 * i + 2] = (cd[i] >>> 16) & 255;
+                out[4 * i + 3] = (cd[i] >>> 24) & 255;
+            }
+            return out;
+        }
+        async function sshBcryptPbkdf(pass, salt, keyLen, rounds) {
+            const sha2pass = await sshSha512(pass);
+            const stride = Math.ceil(keyLen / 32);
+            const amt = Math.ceil(keyLen / stride);
+            const key = new Uint8Array(keyLen);
+            let count = 1;
+            for (let remaining = keyLen; remaining > 0; remaining -= amt, count++) {
+                const cs = new Uint8Array(salt.length + 4);
+                cs.set(salt);
+                new DataView(cs.buffer).setUint32(salt.length, count);
+                let sha2salt = await sshSha512(cs);
+                let tmp = sshBcryptHash(sha2pass, sha2salt);
+                const out = tmp.slice();
+                for (let r = 1; r < rounds; r++) {
+                    sha2salt = await sshSha512(tmp);
+                    tmp = sshBcryptHash(sha2pass, sha2salt);
+                    for (let i = 0; i < 32; i++) out[i] ^= tmp[i];
+                }
+                for (let i = 0; i < amt && i < 32; i++) key[i * stride + (count - 1)] = out[i];
+            }
+            return key;
+        }
+
+        // ---- OpenSSH 编码 ----
+        const SSH_KDF_ROUNDS = 16;
         function sshConcat(...arrs) {
             const total = arrs.reduce((n, a) => n + a.length, 0);
             const out = new Uint8Array(total);
@@ -2599,8 +2714,10 @@ enabled = true"></textarea></div><div class="editor-box"><div class="editor-head
             return `-----BEGIN ${label}-----\n${body}\n-----END ${label}-----\n`;
         }
         function sshMpint(bytes) {
-            if (bytes.length && (bytes[0] & 0x80)) return sshConcat(new Uint8Array([0]), bytes);
-            return bytes;
+            let p = 0;
+            while (p < bytes.length - 1 && bytes[p] === 0) p++;
+            const v = bytes.slice(p);
+            return v.length && (v[0] & 0x80) ? sshConcat(new Uint8Array([0]), v) : v;
         }
         function sshB64UrlToBytes(str) {
             const bin = atob(str.replace(/-/g, '+').replace(/_/g, '/'));
@@ -2615,52 +2732,79 @@ enabled = true"></textarea></div><div class="editor-box"><div class="editor-head
         function sshPublicLine(type, blob, comment) {
             return `${type} ${sshB64(blob)}` + (comment ? ` ${comment}` : '');
         }
-        async function generateEd25519(comment) {
+        function sshPad(body, block) {
+            const padLen = (block - (body.length % block)) % block;
+            if (!padLen) return body;
+            const pad = new Uint8Array(padLen);
+            for (let i = 0; i < padLen; i++) pad[i] = i + 1;
+            return sshConcat(body, pad);
+        }
+        async function sshPrivateKeyPem(pubBlob, inner, passphrase) {
+            let body = inner;
+            let cipher = 'none', kdf = 'none', kdfOpts = new Uint8Array(0);
+            if (passphrase) {
+                const salt = crypto.getRandomValues(new Uint8Array(16));
+                const material = await sshBcryptPbkdf(new TextEncoder().encode(passphrase), salt, 48, SSH_KDF_ROUNDS);
+                const aesKey = await crypto.subtle.importKey('raw', material.slice(0, 32), 'AES-CTR', false, ['encrypt']);
+                body = sshPad(body, 16);
+                body = new Uint8Array(await crypto.subtle.encrypt(
+                    { name: 'AES-CTR', counter: material.slice(32, 48), length: 128 }, aesKey, body));
+                cipher = 'aes256-ctr';
+                kdf = 'bcrypt';
+                kdfOpts = sshConcat(sshStr(salt), sshU32(SSH_KDF_ROUNDS));
+            } else {
+                body = sshPad(body, 8);
+            }
+            const full = sshConcat(
+                new TextEncoder().encode('openssh-key-v1\0'),
+                sshStrUtf8(cipher), sshStrUtf8(kdf), sshStr(kdfOpts), sshU32(1),
+                sshStr(pubBlob), sshStr(body)
+            );
+            return sshPem('OPENSSH PRIVATE KEY', full);
+        }
+
+        // ---- 密钥生成 ----
+        async function generateEd25519(comment, passphrase) {
             const kp = await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']);
             const pkcs8 = new Uint8Array(await crypto.subtle.exportKey('pkcs8', kp.privateKey));
-            // PKCS#8 末尾 32 字节就是 Ed25519 种子
-            const seed = pkcs8.slice(pkcs8.length - 32);
+            const seed = pkcs8.slice(pkcs8.length - 32); // PKCS#8 末尾 32 字节是 Ed25519 种子
             const pub = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
             const pubBlob = sshConcat(sshStrUtf8('ssh-ed25519'), sshStr(pub));
             const ck = new Uint32Array(1);
             crypto.getRandomValues(ck);
-            const priv64 = sshConcat(seed, pub); // OpenSSH 里 ed25519 私钥 = seed || pub
-            let inner = sshConcat(
+            const inner = sshConcat(
                 sshU32(ck[0]), sshU32(ck[0]),
-                sshStrUtf8('ssh-ed25519'), sshStr(pub), sshStr(priv64), sshStrUtf8(comment)
-            );
-            const padLen = (8 - (inner.length % 8)) % 8;
-            if (padLen) {
-                const pad = new Uint8Array(padLen);
-                for (let i = 0; i < padLen; i++) pad[i] = i + 1;
-                inner = sshConcat(inner, pad);
-            }
-            const full = sshConcat(
-                new TextEncoder().encode('openssh-key-v1\0'),
-                sshStrUtf8('none'), sshStrUtf8('none'), sshStrUtf8(''), sshU32(1),
-                sshStr(pubBlob), sshStr(inner)
+                sshStrUtf8('ssh-ed25519'), sshStr(pub), sshStr(sshConcat(seed, pub)),
+                sshStrUtf8(comment || '')
             );
             return {
-                privateKey: sshPem('OPENSSH PRIVATE KEY', full),
+                privateKey: await sshPrivateKeyPem(pubBlob, inner, passphrase),
                 publicKey: sshPublicLine('ssh-ed25519', pubBlob, comment),
                 fingerprint: await sshFingerprint(pubBlob),
             };
         }
-        async function generateRsa(bits, comment) {
+        async function generateRsa(bits, comment, passphrase) {
             const kp = await crypto.subtle.generateKey(
                 { name: 'RSASSA-PKCS1-v1_5', modulusLength: bits, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
                 true, ['sign', 'verify']
             );
-            const pkcs8 = new Uint8Array(await crypto.subtle.exportKey('pkcs8', kp.privateKey));
-            const privateKey = sshPem('PRIVATE KEY', pkcs8); // PKCS#8，OpenSSH 7.8+ 可直接使用
-            const jwk = await crypto.subtle.exportKey('jwk', kp.publicKey);
-            const pubBlob = sshConcat(
-                sshStrUtf8('ssh-rsa'),
-                sshStr(sshMpint(sshB64UrlToBytes(jwk.e))),
-                sshStr(sshMpint(sshB64UrlToBytes(jwk.n)))
+            const jwk = await crypto.subtle.exportKey('jwk', kp.privateKey);
+            const n = sshMpint(sshB64UrlToBytes(jwk.n));
+            const e = sshMpint(sshB64UrlToBytes(jwk.e));
+            const d = sshMpint(sshB64UrlToBytes(jwk.d));
+            const p = sshMpint(sshB64UrlToBytes(jwk.p));
+            const q = sshMpint(sshB64UrlToBytes(jwk.q));
+            const iqmp = sshMpint(sshB64UrlToBytes(jwk.qi));
+            const pubBlob = sshConcat(sshStrUtf8('ssh-rsa'), sshStr(e), sshStr(n));
+            const ck = new Uint32Array(1);
+            crypto.getRandomValues(ck);
+            const inner = sshConcat(
+                sshU32(ck[0]), sshU32(ck[0]), sshStrUtf8('ssh-rsa'),
+                sshStr(n), sshStr(e), sshStr(d), sshStr(iqmp), sshStr(p), sshStr(q),
+                sshStrUtf8(comment || '')
             );
             return {
-                privateKey,
+                privateKey: await sshPrivateKeyPem(pubBlob, inner, passphrase),
                 publicKey: sshPublicLine('ssh-rsa', pubBlob, comment),
                 fingerprint: await sshFingerprint(pubBlob),
             };
@@ -2669,6 +2813,7 @@ enabled = true"></textarea></div><div class="editor-box"><div class="editor-head
         async function doSshKey() {
             const choice = document.getElementById('ssh-algo').value;
             const comment = document.getElementById('ssh-comment').value.trim();
+            const passphrase = document.getElementById('ssh-pass').value;
             const btn = document.querySelector('#ssh-key .btn');
             const originalText = btn.innerText;
             if (!window.crypto || !window.crypto.subtle) {
@@ -2679,12 +2824,12 @@ enabled = true"></textarea></div><div class="editor-box"><div class="editor-head
                 btn.innerText = '生成中...';
                 btn.disabled = true;
                 const res = choice === 'ed25519'
-                    ? await generateEd25519(comment)
-                    : await generateRsa(parseInt(choice.split('-')[1], 10), comment);
+                    ? await generateEd25519(comment, passphrase)
+                    : await generateRsa(parseInt(choice.split('-')[1], 10), comment, passphrase);
                 document.getElementById('ssh-priv').value = res.privateKey;
                 document.getElementById('ssh-pub').value = res.publicKey;
                 document.getElementById('ssh-fp').innerText = res.fingerprint;
-                toast('密钥已生成（本地生成，未上传）');
+                toast(passphrase ? '密钥已生成，私钥已用密码加密' : '密钥已生成（本地生成，未上传）');
             } catch (e) {
                 console.error(e);
                 toast('生成失败：' + (e.message || e) + '（Ed25519 需较新浏览器，可改用 RSA）', 'error');
