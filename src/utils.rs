@@ -118,15 +118,14 @@ fn check_number(value: &str, min: u32, max: u32, label: &str) -> Result<u32, Str
 }
 
 /// 逐字段校验，给出能定位到具体字段的错误提示，而不是笼统的 "Invalid cron expression"。
+/// idx：0 分、1 时、2 日、3 月、4 周（Linux crontab 固定 5 段）。
 fn validate_field(field: &str, idx: usize) -> Result<(), String> {
     let (min, max, label, names_ok) = match idx {
-        0 => (0, 59, "秒字段", false),
-        1 => (0, 59, "分钟字段", false),
-        2 => (0, 23, "小时字段", false),
-        3 => (1, 31, "「日」字段", false),
-        4 => (1, 12, "「月」字段", true),
-        5 => (0, 7, "星期字段", true),
-        _ => (1970, 2199, "「年」字段", false),
+        0 => (0, 59, "分钟字段", false),
+        1 => (0, 23, "小时字段", false),
+        2 => (1, 31, "「日」字段", false),
+        3 => (1, 12, "「月」字段", true),
+        _ => (0, 7, "星期字段", true),
     };
     for tok in field.split(',') {
         let tok = tok.trim();
@@ -172,14 +171,27 @@ fn fail(message: String) -> CronResponse {
     }
 }
 
-/// 采样预览：首日最多取 3 次，之后每天只取首次，避免「每分钟」类表达式
-/// 把 5 条预览全挤在同一段 5 分钟里，让人误以为调度只跑几次。
-/// 按时间顺序取接下来 `limit` 次触发。
-///
-/// 必须保持真实的先后顺序：任何「抽样」都会让列表失真
-/// （例如 `* * 4 * *` 的第三次执行是 00:03，而不是下个月 4 号）。
-fn next_runs(schedule: &Schedule, limit: usize) -> Vec<DateTime<Utc>> {
-    schedule.upcoming(Utc).take(limit).collect()
+/// Linux cron 里，「日」和「周」同时被限定时取「或」；而 cron crate 是「且」。
+/// 因此拆成两个调度（只限日 / 只限周），再按时间归并、去重。
+fn merged_runs(schedules: &[Schedule], limit: usize) -> Vec<DateTime<Utc>> {
+    let mut iters: Vec<_> = schedules.iter().map(|s| s.upcoming(Utc)).collect();
+    let mut heads: Vec<Option<DateTime<Utc>>> = iters.iter_mut().map(|it| it.next()).collect();
+    let mut runs: Vec<DateTime<Utc>> = Vec::new();
+    while runs.len() < limit {
+        let next = heads
+            .iter()
+            .enumerate()
+            .filter_map(|(i, head)| head.map(|dt| (i, dt)))
+            .min_by_key(|(_, dt)| *dt);
+        let Some((idx, dt)) = next else {
+            break;
+        };
+        heads[idx] = iters[idx].next();
+        if runs.last() != Some(&dt) {
+            runs.push(dt);
+        }
+    }
+    runs
 }
 
 pub fn check_cron(cron: &str) -> CronResponse {
@@ -188,20 +200,15 @@ pub fn check_cron(cron: &str) -> CronResponse {
         return fail("表达式为空".to_string());
     }
     let mut fields: Vec<String> = raw.split_whitespace().map(str::to_string).collect();
-    let segments = fields.len();
-    if segments == 5 {
-        // 标准 5 段（分 时 日 月 周），crate 需要秒字段，补 0。
-        fields.insert(0, "0".to_string());
-    } else if segments != 6 && segments != 7 {
+    if fields.len() != 5 {
         return fail(format!(
-            "需要 5 段（分 时 日 月 周），或 6/7 段（秒 分 时 日 月 周 [年]），当前 {} 段",
-            segments
+            "Linux crontab 固定 5 段（分 时 日 月 周），当前 {} 段；秒、年份不属于 Linux cron",
+            fields.len()
         ));
     }
 
-    // 第 5 段固定是星期（6 段和 7 段格式里位置相同）。
-    match normalize_dow(&fields[5]) {
-        Ok(v) => fields[5] = v,
+    match normalize_dow(&fields[4]) {
+        Ok(v) => fields[4] = v,
         Err(e) => return fail(e),
     }
     for (idx, field) in fields.iter().enumerate() {
@@ -211,17 +218,33 @@ pub fn check_cron(cron: &str) -> CronResponse {
     }
 
     let normalized = fields.join(" ");
-    let schedule = match Schedule::from_str(&normalized) {
-        Ok(s) => s,
-        Err(_) => {
-            return fail(format!(
-                "无法解析该表达式：{}（示例：0 9 * * Mon-Fri）",
-                normalized
-            ))
-        }
+    let dom_restricted = fields[2] != "*";
+    let dow_restricted = fields[4] != "*";
+
+    // 两个都受限：Linux 语义是「或」，拆成两个调度分别计算
+    let exprs: Vec<String> = if dom_restricted && dow_restricted {
+        vec![
+            format!("0 {} {} {} {} *", fields[0], fields[1], fields[2], fields[3]),
+            format!("0 {} {} * {} {}", fields[0], fields[1], fields[3], fields[4]),
+        ]
+    } else {
+        vec![format!("0 {}", normalized)]
     };
 
-    let runs = next_runs(&schedule, 8);
+    let mut schedules = Vec::new();
+    for expr in &exprs {
+        match Schedule::from_str(expr) {
+            Ok(s) => schedules.push(s),
+            Err(_) => {
+                return fail(format!(
+                    "无法解析该表达式：{}（示例：0 9 * * Mon-Fri）",
+                    normalized
+                ))
+            }
+        }
+    }
+
+    let runs = merged_runs(&schedules, 8);
     if runs.is_empty() {
         return CronResponse {
             valid: true,
@@ -232,7 +255,11 @@ pub fn check_cron(cron: &str) -> CronResponse {
         };
     }
 
-    let hint = String::new();
+    let hint = if dom_restricted && dow_restricted {
+        "按 Linux 规则，「日」与「周」同时限定时取「或」".to_string()
+    } else {
+        String::new()
+    };
     CronResponse {
         valid: true,
         next_runs: runs
@@ -832,6 +859,15 @@ mod cron_tests {
     use super::*;
     use chrono::Datelike;
 
+    fn parse_dt(run: &str) -> DateTime<Utc> {
+        DateTime::parse_from_str(
+            &format!("{} +0000", run.trim_end_matches(" UTC")),
+            "%Y-%m-%d %H:%M:%S %z",
+        )
+        .unwrap()
+        .with_timezone(&Utc)
+    }
+
     fn first_weekday(expr: &str) -> chrono::Weekday {
         let res = check_cron(expr);
         assert!(res.valid, "{} 应合法，实际错误: {}", expr, res.error);
@@ -845,10 +881,12 @@ mod cron_tests {
     }
 
     #[test]
-    fn five_fields_are_prefixed_with_seconds() {
+    fn five_fields_stay_as_written() {
+        // Linux crontab 是 5 段，输出里不应再出现补出来的秒字段
         let res = check_cron("* * 4 * *");
         assert!(res.valid, "{}", res.error);
-        assert_eq!(res.normalized, "0 * * 4 * *");
+        assert_eq!(res.normalized, "* * 4 * *");
+        assert_eq!(res.next_runs[0].split_whitespace().count(), 3); // %Y-%m-%d %H:%M:%S UTC
     }
 
     #[test]
@@ -886,10 +924,10 @@ mod cron_tests {
     fn day_of_week_ranges_and_steps() {
         let res = check_cron("0 0 * * 1-5");
         assert!(res.valid, "{}", res.error);
-        assert_eq!(res.normalized, "0 0 0 * * Mon,Tue,Wed,Thu,Fri");
+        assert_eq!(res.normalized, "0 0 * * Mon,Tue,Wed,Thu,Fri");
         let res = check_cron("0 0 * * */2");
         assert!(res.valid, "{}", res.error);
-        assert_eq!(res.normalized, "0 0 0 * * Sun,Tue,Thu,Sat");
+        assert_eq!(res.normalized, "0 0 * * Sun,Tue,Thu,Sat");
     }
 
     #[test]
@@ -925,6 +963,45 @@ mod cron_tests {
         assert_eq!(&res.next_runs[0][..10], &res.next_runs[7][..10], "8 条应在同一天");
     }
 
+
+
+    #[test]
+    fn day_and_week_are_ored_like_linux_cron() {
+        // Linux cron：日和周同时限定时取「或」——13 号或每周五
+        let res = check_cron("0 0 13 * 5");
+        assert!(res.valid, "{}", res.error);
+        assert!(res.hint.contains("或"), "hint={}", res.hint);
+        let times: Vec<DateTime<Utc>> = res.next_runs.iter().map(|r| parse_dt(r)).collect();
+        assert!(
+            times.iter().any(|d| d.day() == 13),
+            "缺少 13 号: {:?}",
+            res.next_runs
+        );
+        assert!(
+            times.iter().any(|d| d.weekday() == chrono::Weekday::Fri),
+            "缺少周五: {:?}",
+            res.next_runs
+        );
+        for w in times.windows(2) {
+            assert!(w[1] > w[0], "顺序错误: {:?}", res.next_runs);
+        }
+    }
+
+    #[test]
+    fn single_restricted_day_field_stays_plain() {
+        // 只有「日」受限时仍是纯按月，不触发「或」
+        let res = check_cron("0 0 13 * *");
+        assert!(res.valid, "{}", res.error);
+        assert!(res.hint.is_empty(), "hint={}", res.hint);
+        assert!(res.next_runs.iter().all(|r| &r[8..10] == "13"), "{:?}", res.next_runs);
+    }
+
+    #[test]
+    fn seconds_are_rejected() {
+        let res = check_cron("0 0 12 * * *");
+        assert!(!res.valid, "6 段应被拒绝");
+        assert!(res.error.contains("5 段"), "error={}", res.error);
+    }
 
 
     #[test]

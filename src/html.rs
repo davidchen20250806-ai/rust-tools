@@ -762,6 +762,9 @@ pub fn get_homepage() -> String {
                 <div><div class="cron-label">月份 (1-12)</div><input id="c-mo" value="*" oninput="upCron()"></div>
                 <div><div class="cron-label">星期 (0-6，0=周日)</div><input id="c-w" value="*" oninput="upCron()"></div>
             </div>
+            <div style="font-size:12px; color:#64748b; margin:-6px 0 12px;">
+                按 Linux crontab 5 段解析：分 时 日 月 周（星期 0/7=周日）；「日」与「周」同时限定时取「或」。
+            </div>
             <div class="row">
                 <input id="cron-res" style="flex:1; width:auto; min-width:0; color:var(--primary); font-weight:bold; font-size:16px; font-family:ui-monospace,SFMono-Regular,monospace; letter-spacing:1px;" readonly>
                 <button class="btn" onclick="doCron()">验证 & 预览</button>
@@ -2383,11 +2386,8 @@ enabled = true"></textarea></div><div class="editor-box"><div class="editor-head
           }
           try {
             let d=await post('/cron',{cron:v});
-            const segs = v.split(/\s+/).filter(Boolean).length;
-            meta.innerText = !d.valid || !d.normalized ? ''
-              : segs === 5
-                ? '秒 分 时 日 月 周 = ' + d.normalized + '（首位 0 是补齐的秒字段，不影响原 5 段含义）'
-                : '秒 分 时 日 月 周 = ' + d.normalized;
+            meta.innerText = d.valid && d.normalized && d.normalized !== v
+              ? '已按 Linux 规则归一化：' + d.normalized : '';
             if(d.valid){
               let lines=d.next_runs.slice();
               if(d.hint) lines.push('', 'ℹ '+d.hint);

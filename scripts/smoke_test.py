@@ -123,6 +123,18 @@ CASES = [
                      f"0 未映射到周日: {d['next_runs'][0]}"),
                 d["next_runs"][0])[2]),
 
+    # Linux 语义：日与周同时限定时取「或」
+    ("/api/cron", {"cron": "0 0 13 * 5"},
+     lambda d: (need("或" in d["hint"], f"未提示「或」语义: {d['hint']}"),
+                need(any(r[8:10] == "13" for r in d["next_runs"]), "8 条里没有 13 号"),
+                "or-semantics")[2]),
+
+    # 秒字段不属于 Linux cron
+    ("/api/cron", {"cron": "0 0 12 * * *"},
+     lambda d: (need(d["valid"] is False, "6 段应被拒绝"),
+                need("5 段" in d["error"], f"错误提示不明确: {d['error']}"),
+                "rejected")[1]),
+
     # 预览必须是真实的时间顺序：每分钟触发 → 相邻两条差 60 秒
     ("/api/cron", {"cron": "* * 4 * *"},
      lambda d: (need([(cron_time(b) - cron_time(a)).total_seconds()
