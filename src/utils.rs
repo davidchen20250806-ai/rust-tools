@@ -1,6 +1,6 @@
 use crate::models::*;
 use base64::{engine::general_purpose, Engine as _};
-use chrono::{TimeZone, Utc};
+use chrono::{DateTime, TimeZone, Utc};
 use cron::Schedule;
 use ipnetwork::IpNetwork;
 use qrcode::render::svg;
@@ -8,6 +8,7 @@ use qrcode::QrCode;
 use rand::Rng;
 use serde_json::Value;
 use similar::{ChangeTag, TextDiff};
+use std::collections::BTreeSet;
 use std::str::FromStr;
 
 pub fn format_sql(sql: &str) -> String {
@@ -37,32 +38,247 @@ pub fn compute_diff(old: &str, new: &str) -> DiffResponse {
     DiffResponse { chunks }
 }
 
-pub fn check_cron(cron: &str) -> CronResponse {
-    // The `cron` crate requires 6 or 7 fields (Seconds is the first one).
-    // Standard Linux cron has 5 fields. We need to handle this.
-    let cron_expr = if cron.split_whitespace().count() == 5 {
-        format!("0 {}", cron)
-    } else {
-        cron.to_string()
+const DOW_NAMES: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/// 标准 crontab 的星期取值：0/7=周日，1=周一 … 6=周六。
+/// `cron` crate 内部是 1=周日 … 7=周六，必须先转成名字再交给它。
+fn dow_to_num(s: &str) -> Result<u32, String> {
+    match s.to_ascii_lowercase().as_str() {
+        "sun" | "sunday" => Ok(0),
+        "mon" | "monday" => Ok(1),
+        "tue" | "tues" | "tuesday" => Ok(2),
+        "wed" | "wednesday" => Ok(3),
+        "thu" | "thurs" | "thursday" => Ok(4),
+        "fri" | "friday" => Ok(5),
+        "sat" | "saturday" => Ok(6),
+        _ => match s.parse::<u32>() {
+            Ok(n) if n <= 7 => Ok(n % 7),
+            Ok(n) => Err(format!("星期取值 {} 超出 0-7", n)),
+            Err(_) => Err(format!("无法识别的星期 '{}'（可用 0-7 或 Sun-Sat）", s)),
+        },
+    }
+}
+
+fn split_step<'a>(tok: &'a str, label: &str) -> Result<(&'a str, usize), String> {
+    match tok.split_once('/') {
+        Some((base, step)) => {
+            let n: usize = step
+                .parse()
+                .map_err(|_| format!("{}步长 '{}' 不是数字", label, step))?;
+            if n == 0 {
+                return Err(format!("{}步长必须大于 0", label));
+            }
+            Ok((base, n))
+        }
+        None => Ok((tok, 1)),
+    }
+}
+
+/// 把星期字段展开成标准周的集合，再输出 crate 能识别的名字列表。
+fn normalize_dow(field: &str) -> Result<String, String> {
+    let mut set = BTreeSet::new();
+    for tok in field.split(',') {
+        let tok = tok.trim();
+        if tok.is_empty() {
+            return Err("星期字段中存在空值".to_string());
+        }
+        let (base, step) = split_step(tok, "星期字段")?;
+        let values: Vec<u32> = if base == "*" {
+            (0..=6).collect()
+        } else if let Some((a, b)) = base.split_once('-') {
+            let lo = dow_to_num(a)?;
+            let hi = dow_to_num(b)?;
+            if lo > hi {
+                return Err(format!("星期区间 {}-{} 起始值大于结束值", a, b));
+            }
+            (lo..=hi).collect()
+        } else {
+            vec![dow_to_num(base)?]
+        };
+        for v in values.into_iter().step_by(step) {
+            set.insert(v % 7);
+        }
+    }
+    if set.len() == 7 {
+        return Ok("*".to_string());
+    }
+    Ok(set
+        .iter()
+        .map(|n| DOW_NAMES[*n as usize])
+        .collect::<Vec<_>>()
+        .join(","))
+}
+
+fn check_number(value: &str, min: u32, max: u32, label: &str) -> Result<u32, String> {
+    match value.parse::<u32>() {
+        Ok(n) if n >= min && n <= max => Ok(n),
+        Ok(n) => Err(format!("{}取值 {} 超出 {}-{}", label, n, min, max)),
+        Err(_) => Err(format!("{}包含无法识别的值 '{}'", label, value)),
+    }
+}
+
+/// 逐字段校验，给出能定位到具体字段的错误提示，而不是笼统的 "Invalid cron expression"。
+fn validate_field(field: &str, idx: usize) -> Result<(), String> {
+    let (min, max, label, names_ok) = match idx {
+        0 => (0, 59, "秒字段", false),
+        1 => (0, 59, "分钟字段", false),
+        2 => (0, 23, "小时字段", false),
+        3 => (1, 31, "「日」字段", false),
+        4 => (1, 12, "「月」字段", true),
+        5 => (0, 7, "星期字段", true),
+        _ => (1970, 2199, "「年」字段", false),
     };
-    match Schedule::from_str(&cron_expr) {
-        Ok(schedule) => {
-            let next_runs = schedule
-                .upcoming(Utc)
-                .take(5)
-                .map(|dt| dt.format("%Y-%m-%d %H:%M:%S UTC").to_string())
-                .collect();
-            CronResponse {
-                valid: true,
-                next_runs,
-                error: String::new(),
+    for tok in field.split(',') {
+        let tok = tok.trim();
+        if tok.is_empty() {
+            return Err(format!("{}中存在空值", label));
+        }
+        let (base, _) = split_step(tok, label)?;
+        if base == "*" {
+            continue;
+        }
+        if let Some((a, b)) = base.split_once('-') {
+            if a.bytes().all(|c| c.is_ascii_alphabetic())
+                || b.bytes().all(|c| c.is_ascii_alphabetic())
+            {
+                if !names_ok {
+                    return Err(format!("{}不支持名称 '{}-{}'", label, a, b));
+                }
+                continue;
+            }
+            let lo = check_number(a, min, max, label)?;
+            let hi = check_number(b, min, max, label)?;
+            if lo > hi {
+                return Err(format!("{}区间 {}-{} 起始值大于结束值", label, lo, hi));
+            }
+        } else if base.bytes().all(|c| c.is_ascii_alphabetic()) {
+            if !names_ok {
+                return Err(format!("{}不支持名称 '{}'", label, base));
+            }
+        } else {
+            check_number(base, min, max, label)?;
+        }
+    }
+    Ok(())
+}
+
+fn fail(message: String) -> CronResponse {
+    CronResponse {
+        valid: false,
+        next_runs: vec![],
+        error: message,
+        hint: String::new(),
+        normalized: String::new(),
+    }
+}
+
+/// 采样预览：首日最多取 3 次，之后每天只取首次，避免「每分钟」类表达式
+/// 把 5 条预览全挤在同一段 5 分钟里，让人误以为调度只跑几次。
+fn sample_runs(schedule: &Schedule, limit: usize) -> (Vec<DateTime<Utc>>, bool) {
+    let mut runs = Vec::new();
+    let mut first_day = None;
+    let mut first_day_count = 0usize;
+    let mut seen_days = BTreeSet::new();
+    let mut it = schedule.upcoming(Utc);
+    let mut scanned = 0usize;
+    while let Some(dt) = it.next() {
+        scanned += 1;
+        if scanned > 5000 {
+            break;
+        }
+        let day = dt.naive_utc().date();
+        let take = match first_day {
+            None => {
+                first_day = Some(day);
+                first_day_count = 1;
+                seen_days.insert(day);
+                true
+            }
+            Some(fd) if day == fd => {
+                if first_day_count < 3 {
+                    first_day_count += 1;
+                    true
+                } else {
+                    false
+                }
+            }
+            Some(_) => seen_days.insert(day),
+        };
+        if take {
+            runs.push(dt);
+            if runs.len() >= limit {
+                break;
             }
         }
-        Err(e) => CronResponse {
-            valid: false,
+    }
+    let more = it.next().is_some();
+    (runs, more)
+}
+
+pub fn check_cron(cron: &str) -> CronResponse {
+    let raw = cron.trim();
+    if raw.is_empty() {
+        return fail("表达式为空".to_string());
+    }
+    let mut fields: Vec<String> = raw.split_whitespace().map(str::to_string).collect();
+    let segments = fields.len();
+    if segments == 5 {
+        // 标准 5 段（分 时 日 月 周），crate 需要秒字段，补 0。
+        fields.insert(0, "0".to_string());
+    } else if segments != 6 && segments != 7 {
+        return fail(format!(
+            "需要 5 段（分 时 日 月 周），或 6/7 段（秒 分 时 日 月 周 [年]），当前 {} 段",
+            segments
+        ));
+    }
+
+    // 第 5 段固定是星期（6 段和 7 段格式里位置相同）。
+    match normalize_dow(&fields[5]) {
+        Ok(v) => fields[5] = v,
+        Err(e) => return fail(e),
+    }
+    for (idx, field) in fields.iter().enumerate() {
+        if let Err(e) = validate_field(field, idx) {
+            return fail(e);
+        }
+    }
+
+    let normalized = fields.join(" ");
+    let schedule = match Schedule::from_str(&normalized) {
+        Ok(s) => s,
+        Err(_) => {
+            return fail(format!(
+                "无法解析该表达式：{}（示例：0 9 * * Mon-Fri）",
+                normalized
+            ))
+        }
+    };
+
+    let (runs, more) = sample_runs(&schedule, 8);
+    if runs.is_empty() {
+        return CronResponse {
+            valid: true,
             next_runs: vec![],
-            error: e.to_string(),
-        },
+            error: String::new(),
+            hint: "该表达式永远不会触发（例如 2 月 31 日），请检查日期与月份的组合".to_string(),
+            normalized,
+        };
+    }
+
+    let hint = if more {
+        format!("仅预览前 {} 次触发，该表达式触发频率更高", runs.len())
+    } else {
+        String::new()
+    };
+    CronResponse {
+        valid: true,
+        next_runs: runs
+            .iter()
+            .map(|dt| dt.format("%Y-%m-%d %H:%M:%S UTC").to_string())
+            .collect(),
+        error: String::new(),
+        hint,
+        normalized,
     }
 }
 
@@ -646,4 +862,95 @@ pub fn generate_nginx_config(req: &crate::models::system::NginxRequest) -> Strin
 
     conf.push_str("}\n");
     conf
+}
+
+#[cfg(test)]
+mod cron_tests {
+    use super::*;
+    use chrono::Datelike;
+
+    fn first_weekday(expr: &str) -> chrono::Weekday {
+        let res = check_cron(expr);
+        assert!(res.valid, "{} 应合法，实际错误: {}", expr, res.error);
+        assert!(!res.next_runs.is_empty(), "{} 不应为空", expr);
+        let dt = DateTime::parse_from_str(
+            &format!("{} +0000", res.next_runs[0].trim_end_matches(" UTC")),
+            "%Y-%m-%d %H:%M:%S %z",
+        )
+        .expect("解析时间失败");
+        dt.weekday()
+    }
+
+    #[test]
+    fn five_fields_are_prefixed_with_seconds() {
+        let res = check_cron("* * 4 * *");
+        assert!(res.valid, "{}", res.error);
+        assert_eq!(res.normalized, "0 * * 4 * *");
+    }
+
+    #[test]
+    fn preview_spans_multiple_days() {
+        let res = check_cron("* * 4 * *");
+        assert!(res.valid);
+        assert!(!res.next_runs.is_empty(), "预览不应为空");
+        let days: BTreeSet<&str> = res
+            .next_runs
+            .iter()
+            .map(|s| &s[..10])
+            .collect();
+        assert!(
+            days.len() >= 3,
+            "每分钟表达式应跨多天采样，实际: {:?}",
+            res.next_runs
+        );
+        assert!(res.next_runs.len() <= 8);
+        assert!(res.hint.contains("仅预览"), "hint={}", res.hint);
+    }
+
+    #[test]
+    fn day_of_week_matches_standard_crontab() {
+        // 标准 crontab：1=周一，0/7=周日
+        assert_eq!(first_weekday("0 0 * * 1"), chrono::Weekday::Mon);
+        assert_eq!(first_weekday("0 0 * * 0"), chrono::Weekday::Sun);
+        assert_eq!(first_weekday("0 0 * * 7"), chrono::Weekday::Sun);
+        assert_eq!(first_weekday("0 9 * * MON-FRI"), chrono::Weekday::Mon);
+        assert_eq!(check_cron("0 0 * * 0").next_runs, check_cron("0 0 * * 7").next_runs);
+    }
+
+    #[test]
+    fn day_of_week_ranges_and_steps() {
+        let res = check_cron("0 0 * * 1-5");
+        assert!(res.valid, "{}", res.error);
+        assert_eq!(res.normalized, "0 0 0 * * Mon,Tue,Wed,Thu,Fri");
+        let res = check_cron("0 0 * * */2");
+        assert!(res.valid, "{}", res.error);
+        assert_eq!(res.normalized, "0 0 0 * * Sun,Tue,Thu,Sat");
+    }
+
+    #[test]
+    fn invalid_field_values_are_reported_precisely() {
+        let res = check_cron("0 0 * * 8");
+        assert!(!res.valid);
+        assert!(res.error.contains("星期"), "error={}", res.error);
+        assert!(res.error.contains("0-7"), "error={}", res.error);
+
+        let res = check_cron("61 0 * * *");
+        assert!(!res.valid);
+        assert!(res.error.contains("分钟"), "error={}", res.error);
+    }
+
+    #[test]
+    fn wrong_field_count_is_explained() {
+        let res = check_cron("* * 4 **");
+        assert!(!res.valid);
+        assert!(res.error.contains("段"), "error={}", res.error);
+    }
+
+    #[test]
+    fn impossible_schedule_is_flagged() {
+        let res = check_cron("0 0 31 2 *");
+        assert!(res.valid);
+        assert!(res.next_runs.is_empty());
+        assert!(res.hint.contains("永远不会触发"), "hint={}", res.hint);
+    }
 }

@@ -58,6 +58,13 @@ def s(x) -> str:
     return x if isinstance(x, str) else json.dumps(x, ensure_ascii=False)
 
 
+def cron_weekday(run: str) -> int:
+    """cron 预览时间形如 '2027-01-04 00:00:00 UTC'，返回 Python weekday（周一=0）。"""
+    from datetime import datetime
+
+    return datetime.strptime(run, "%Y-%m-%d %H:%M:%S UTC").weekday()
+
+
 # ---------------------------------------------------------------- 首页
 def check_homepage() -> None:
     code, body = call("GET", "/")
@@ -93,6 +100,30 @@ CASES = [
     ("/api/cron", {"cron": "*/5 * * * *"},
      lambda d: (need(d["valid"] is True, "合法 cron 被判为非法"),
                 f"next={len(d['next_runs'])}")[1]),
+
+    # 星期语义：标准 crontab 里 0/7 = 周日，1 = 周一
+    ("/api/cron", {"cron": "0 0 * * 0"},
+     lambda d: (need(d["valid"] is True, "0（周日）被判为非法"),
+                need(cron_weekday(d["next_runs"][0]) == 6,
+                     f"0 未映射到周日: {d['next_runs'][0]}"),
+                d["next_runs"][0])[2]),
+
+    # 预览要跨天，不能 5 条全挤在同一分钟内
+    ("/api/cron", {"cron": "* * 4 * *"},
+     lambda d: (need(len({r[:10] for r in d["next_runs"]}) >= 3,
+                     f"预览仍挤在同一天: {d['next_runs'][:2]}"),
+                f"{len(d['next_runs'])} 条 / {len({r[:10] for r in d['next_runs']})} 天")[1]),
+
+    # 字段数写错要给出可读提示
+    ("/api/cron", {"cron": "* * 4 **"},
+     lambda d: (need(d["valid"] is False, "4 段表达式应被拒绝"),
+                need("段" in d["error"], f"错误信息不明确: {d['error']}"),
+                "rejected")[2]),
+
+    # 合法但永远不会触发的表达式要明确告知
+    ("/api/cron", {"cron": "0 0 31 2 *"},
+     lambda d: (need("永远不会触发" in d["hint"], "未提示永不触发"),
+                "flagged")[1]),
 
     ("/api/subnet", {"ip": "192.168.1.10", "cidr": 24},
      lambda d: (need(d["network"] == "192.168.1.0", f"network={d['network']}"),

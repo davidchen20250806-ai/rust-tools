@@ -22,34 +22,147 @@ pub fn get_homepage() -> String {
             --bg: #f8fafc; --sidebar-bg: #1e293b; --card-bg: #ffffff;
             --text: #334155; --text-muted: #64748b; --border: #e2e8f0;
             --input-bg: #ffffff; --res-bg: #f1f5f9;
+            --sidebar-w: 278px; --side-bg: #0f172a; --side-text: #cbd5e1;
+            --side-muted: #94a3b8; --side-line: rgba(148,163,184,.13);
+            --side-hover: rgba(148,163,184,.09);
         }
         * { box-sizing: border-box; margin: 0; padding: 0; outline: none; }
         body { font-family: -apple-system, system-ui, sans-serif; display: flex; height: 100vh; background: var(--bg); color: var(--text); }
         
         /* 布局 */
-        .sidebar { width: 260px; background: var(--sidebar-bg); color: #e2e8f0; display: flex; flex-direction: column; border-right: 1px solid #334155; flex-shrink: 0; }
-        .logo { padding: 20px; font-weight: bold; font-size: 18px; color: var(--primary); border-bottom: 1px solid rgba(255,255,255,0.1); }
-        .menu { flex: 1; overflow-y: auto; padding: 10px; scrollbar-width: thin; scrollbar-color: #475569 transparent; }
-        .menu::-webkit-scrollbar { width: 6px; }
-        .menu::-webkit-scrollbar-track { background: transparent; }
-        .menu::-webkit-scrollbar-thumb { background-color: #475569; border-radius: 3px; }
-        
-        .menu-group { margin-bottom: 5px; }
-        .menu-cat { 
-            font-size: 12px; color: #94a3b8; padding: 10px 12px; font-weight: bold; 
-            text-transform: uppercase; cursor: pointer; display: flex; justify-content: space-between; 
-            user-select: none; border-radius: 4px; transition: background 0.2s;
+        .sidebar {
+            width: var(--sidebar-w); flex-shrink: 0; display: flex; flex-direction: column;
+            background: linear-gradient(180deg, #0f172a 0%, #0b1526 100%);
+            color: var(--side-text); border-right: 1px solid var(--side-line);
+            position: relative; z-index: 40;
         }
-        .menu-cat:hover { background: rgba(255,255,255,0.05); color: #fff; }
-        .menu-arrow { font-size: 10px; transition: transform 0.2s; }
+        .brand { display: flex; align-items: center; gap: 11px; padding: 17px 16px 13px; }
+        .brand-mark {
+            width: 36px; height: 36px; flex: 0 0 36px; border-radius: 11px;
+            display: grid; place-items: center; font-size: 19px;
+            background: rgba(14,165,233,.13); border: 1px solid rgba(14,165,233,.28);
+        }
+        .brand-text { display: flex; flex-direction: column; line-height: 1.3; min-width: 0; }
+        .brand-text strong { color: #f8fafc; font-size: 15px; font-weight: 650; letter-spacing: .2px; }
+        .brand-text small { color: var(--side-muted); font-size: 11px; margin-top: 2px; }
+        .brand-close {
+            display: none; margin-left: auto; width: 30px; height: 30px; border: 0;
+            border-radius: 8px; background: rgba(148,163,184,.12); color: #e2e8f0;
+            font-size: 13px; cursor: pointer; place-items: center;
+        }
+        .search-wrap { position: relative; padding: 4px 14px 10px; }
+        .search-icon {
+            position: absolute; left: 26px; top: 50%; width: 15px; height: 15px;
+            transform: translateY(-60%); fill: none; stroke: var(--side-muted);
+            stroke-width: 2; stroke-linecap: round; pointer-events: none;
+        }
+        #menu-search {
+            width: 100%; padding: 9px 38px 9px 36px; border-radius: 10px;
+            border: 1px solid rgba(148,163,184,.18); background: rgba(148,163,184,.07);
+            color: #f1f5f9; font-size: 13px; box-shadow: none;
+        }
+        #menu-search::placeholder { color: #7d8ca1; }
+        #menu-search:focus {
+            border-color: rgba(14,165,233,.55); background: rgba(2,6,23,.55);
+            box-shadow: 0 0 0 3px rgba(14,165,233,.14);
+        }
+        .search-kbd {
+            position: absolute; right: 24px; top: 50%; transform: translateY(-60%);
+            font-family: ui-monospace, SFMono-Regular, monospace; font-size: 10px;
+            color: #8b9bb0; background: rgba(15,23,42,.7); padding: 1px 6px;
+            border: 1px solid rgba(148,163,184,.22); border-radius: 5px; pointer-events: none;
+        }
+
+        .menu {
+            flex: 1; overflow-y: auto; padding: 4px 10px 18px; overscroll-behavior: contain;
+            scrollbar-width: thin; scrollbar-color: rgba(148,163,184,.28) transparent;
+        }
+        .menu::-webkit-scrollbar { width: 6px; }
+        .menu::-webkit-scrollbar-thumb { background: rgba(148,163,184,.28); border-radius: 3px; }
+        .menu-group { margin-bottom: 1px; }
+        .menu-cat {
+            width: 100%; display: flex; align-items: center; gap: 8px;
+            padding: 9px 10px; margin: 2px 0; border: 0; border-radius: 8px;
+            background: transparent; font: inherit; font-size: 11px; font-weight: 700;
+            letter-spacing: .08em; text-transform: uppercase; color: var(--side-muted);
+            cursor: pointer; transition: color .15s, background .15s;
+        }
+        .menu-cat:hover { color: #e2e8f0; background: var(--side-hover); }
+        .cat-name { flex: 1; text-align: left; }
+        .cat-count {
+            font-size: 10px; font-weight: 600; color: #8294a9; letter-spacing: 0;
+            background: rgba(148,163,184,.12); padding: 1px 7px; border-radius: 999px;
+        }
+        .menu-arrow {
+            width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.4;
+            stroke-linecap: round; stroke-linejoin: round; transition: transform .18s ease;
+        }
         .menu-group.collapsed .menu-list { display: none; }
+        /* 搜索期间临时展开命中分组，清空搜索后恢复原状态 */
+        .menu.filtering .menu-group.collapsed .menu-list { display: block; }
+        .menu.filtering .menu-group.collapsed .menu-arrow { transform: rotate(0deg); }
         .menu-group.collapsed .menu-arrow { transform: rotate(-90deg); }
-        
-        .menu-list { list-style: none; padding: 0; margin-top: 2px; }
-        .link { display: flex; align-items: center; padding: 8px 12px; color: #cbd5e1; text-decoration: none; border-radius: 6px; cursor: pointer; margin-bottom: 1px; font-size: 13px; transition: all 0.15s; }
-        .link:hover { background: rgba(255,255,255,0.05); color: white; }
-        .link.active { background: var(--primary); color: white; font-weight: 500; }
-        .icon { margin-right: 10px; width: 16px; text-align: center; }
+        .menu-list { list-style: none; margin: 1px 0 6px; padding: 0; }
+        .link {
+            position: relative; display: flex; align-items: center; gap: 10px;
+            padding: 8px 10px; margin: 1px 0; border-radius: 8px;
+            color: var(--side-text); text-decoration: none; font-size: 13.5px;
+            line-height: 1.25; cursor: pointer; transition: background .15s, color .15s;
+        }
+        .link:hover { background: var(--side-hover); color: #fff; }
+        .link.active {
+            color: #fff; font-weight: 600;
+            background: linear-gradient(90deg, rgba(14,165,233,.22), rgba(14,165,233,.05));
+        }
+        .link.active::before {
+            content: ''; position: absolute; left: 0; top: 50%; transform: translateY(-50%);
+            width: 3px; height: 17px; border-radius: 0 3px 3px 0; background: var(--primary);
+        }
+        .link .icon {
+            width: 20px; flex: 0 0 20px; text-align: center; font-size: 14px;
+            line-height: 1; opacity: .95;
+        }
+        .link .label {
+            flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        .menu-empty {
+            padding: 18px 16px; font-size: 12.5px; color: var(--side-muted); text-align: center;
+        }
+        .sidebar-foot {
+            padding: 10px 16px 14px; font-size: 11px; color: #7d8ca1;
+            border-top: 1px solid var(--side-line);
+        }
+        .sidebar-foot kbd {
+            font-family: ui-monospace, monospace; font-size: 10px; color: #a9b7c8;
+            border: 1px solid rgba(148,163,184,.22); border-radius: 4px; padding: 0 4px;
+        }
+        [hidden] { display: none !important; }
+
+        .hamburger {
+            display: none; position: fixed; left: 14px; top: 14px; z-index: 60;
+            width: 40px; height: 40px; align-items: center; justify-content: center;
+            border: 1px solid var(--border); border-radius: 10px; background: #fff;
+            color: #0f172a; font-size: 17px; cursor: pointer;
+            box-shadow: 0 4px 14px rgba(15,23,42,.12);
+        }
+        .backdrop {
+            display: none; position: fixed; inset: 0; z-index: 35;
+            background: rgba(2,6,23,.45); backdrop-filter: blur(2px);
+        }
+        @media (max-width: 900px) {
+            .sidebar {
+                position: fixed; inset: 0 auto 0 0; height: 100dvh;
+                transform: translateX(-102%); transition: transform .25s ease;
+                box-shadow: 0 12px 48px rgba(2,6,23,.45);
+            }
+            .sidebar.open { transform: translateX(0); }
+            .sidebar.open ~ .hamburger { display: none; }
+            .brand-close { display: grid; }
+            .hamburger { display: flex; }
+            .backdrop.show { display: block; }
+            .main { padding: 72px 16px 32px; }
+            .panel { padding: 20px; border-radius: 14px; }
+        }
 
         /* 全局样式改进 */
         .main { flex: 1; padding: 40px; overflow-y: auto; background: linear-gradient(135deg, #f5f7fa 0%, #e4e7eb 100%); }
@@ -357,95 +470,129 @@ pub fn get_homepage() -> String {
 </head>
 <body>
     <div id="toast">已复制</div>
-    <aside class="sidebar">
-        <div class="logo">🦀 Rust 工具箱</div>
-        <div style="padding: 15px 10px 5px;">
-            <input type="text" id="menu-search" placeholder="🔍 搜索工具..." oninput="filterMenu()" style="background:rgba(255,255,255,0.1); border:1px solid rgba(255,255,255,0.1); color:white; padding:10px 12px; font-size:13px; width:100%; box-shadow:none;">
+    <aside class="sidebar" id="sidebar">
+        <div class="brand">
+            <span class="brand-mark">🦀</span>
+            <div class="brand-text"><strong>Rust 工具箱</strong><small><span id="menu-total">0</span> 个开发者工具</small></div>
+            <button class="brand-close" type="button" onclick="closeMenu()" aria-label="关闭菜单">✕</button>
         </div>
-        <div class="menu">
-            <div class="menu-group">
-                <div class="menu-cat" onclick="toggleGroup(this)"><span>开发 & 运维</span><span class="menu-arrow">▼</span></div>
-                <ul class="menu-list">
-                    <li><a class="link" onclick="nav('whoami', this)"><span class="icon">🆔</span>IP & 请求信息</a></li>
-                    <li><a class="link active" onclick="nav('sql', this)"><span class="icon">🗄️</span>SQL 格式化</a></li>
-                    <li><a class="link" onclick="nav('cron', this)"><span class="icon">⏰</span>Cron 生成</a></li>
-                    <li><a class="link" onclick="nav('subnet', this)"><span class="icon">🌐</span>网络子网计算</a></li>
-                    <li><a class="link" onclick="nav('diff', this)"><span class="icon">⚖️</span>文本对比</a></li>
-                    <li><a class="link" onclick="nav('regex', this)"><span class="icon">🔍</span>正则表达式生成</a></li>
-                    <li><a class="link" onclick="nav('dockerfile', this)"><span class="icon">🐳</span>Dockerfile 生成</a></li>
-                    <li><a class="link" onclick="nav('k8s', this)"><span class="icon">☸️</span>K8s YAML 生成</a></li>
-                    <li><a class="link" onclick="nav('ansible', this)"><span class="icon">🅰️</span>Ansible YAML 生成</a></li>
-                    <li><a class="link" onclick="nav('nginx', this)"><span class="icon">🔧</span>Nginx 配置</a></li>
-                    <li><a class="link" onclick="nav('curl', this)"><span class="icon">🔌</span>cURL 生成器</a></li>
-                </ul>
-            </div>
-            <div class="menu-group">
-                <div class="menu-cat" onclick="toggleGroup(this)"><span>Linux 命令</span><span class="menu-arrow">▼</span></div>
-                <ul class="menu-list">
-                    <li><a class="link" onclick="nav('k8s-cmd', this)"><span class="icon">⚓</span>K8s 常用命令</a></li>
-                    <li><a class="link" onclick="nav('ls', this)"><span class="icon">📂</span>列出文件 (Ls)</a></li>
-                    <li><a class="link" onclick="nav('rsync', this)"><span class="icon">🔄</span>文件同步 (Rsync)</a></li>
-                    <li><a class="link" onclick="nav('git', this)"><span class="icon">🎋</span>Git 命令</a></li>
-                    <li><a class="link" onclick="nav('git-cheat', this)"><span class="icon">📖</span>Git 速查表</a></li>
-                    <li><a class="link" onclick="nav('chmod', this)"><span class="icon">🐧</span>权限 (Chmod)</a></li>
-                    <li><a class="link" onclick="nav('tar', this)"><span class="icon">📦</span>压缩 (Tar)</a></li>
-                    <li><a class="link" onclick="nav('ps', this)"><span class="icon">📊</span>进程 (Ps)</a></li>
-                    <li><a class="link" onclick="nav('tcpdump', this)"><span class="icon">📡</span>抓包 (Tcpdump)</a></li>
-                    <li><a class="link" onclick="nav('strace', this)"><span class="icon">🔬</span>系统调用 (Strace)</a></li>
-                    <li><a class="link" onclick="nav('iostat', this)"><span class="icon">📈</span>磁盘 I/O (Iostat)</a></li>
-                    <li><a class="link" onclick="nav('nice', this)"><span class="icon">⚡</span>进程优先级 (Nice)</a></li>
-                    <li><a class="link" onclick="nav('firewall', this)"><span class="icon">🔥</span>防火墙 (Firewall)</a></li>
-                    <li><a class="link" onclick="nav('systemctl', this)"><span class="icon">⚙️</span>服务管理 (Systemctl)</a></li>
-                    <li><a class="link" onclick="nav('find', this)"><span class="icon">🔍</span>查找文件 (Find)</a></li>
-                    <li><a class="link" onclick="nav('awk', this)"><span class="icon">🦅</span>文本处理 (Awk)</a></li>
-                    <li><a class="link" onclick="nav('sed', this)"><span class="icon">✂️</span>流编辑 (Sed)</a></li>
-                </ul>
-            </div>
-            <div class="menu-group">
-                <div class="menu-cat" onclick="toggleGroup(this)"><span>文本处理</span><span class="menu-arrow">▼</span></div>
-                <ul class="menu-list">
-                    <li><a class="link" onclick="nav('fake-user', this)"><span class="icon">👤</span>虚拟身份生成</a></li>
-                    <li><a class="link" onclick="nav('lorem', this)"><span class="icon">📝</span>Lorem Ipsum</a></li>
-                    <li><a class="link" onclick="nav('cc', this)"><span class="icon">💳</span>信用卡生成</a></li>
-                    <li><a class="link" onclick="nav('case', this)"><span class="icon">Aa</span>变量命名转换</a></li>
-                    <li><a class="link" onclick="nav('escape', this)"><span class="icon">🔣</span>文本转义</a></li>
-                    <li><a class="link" onclick="nav('json', this)"><span class="icon">📋</span>JSON 工具</a></li>
-                    <li><a class="link" onclick="nav('base64', this)"><span class="icon">📦</span>Base64 转换</a></li>
-                    <li><a class="link" onclick="nav('url', this)"><span class="icon">🔗</span>URL 编解码</a></li>
-                    <li><a class="link" onclick="nav('url-parser', this)"><span class="icon">🧩</span>URL 解析器</a></li>
-                    <li><a class="link" onclick="nav('yaml', this)"><span class="icon">⚙️</span>YAML 转 TOML</a></li>
-                    <li><a class="link" onclick="nav('toml2yaml', this)"><span class="icon">⚙️</span>TOML 转 YAML</a></li>
-                </ul>
-            </div>
-            <div class="menu-group">
-                <div class="menu-cat" onclick="toggleGroup(this)"><span>安全 & 加密</span><span class="menu-arrow">▼</span></div>
-                <ul class="menu-list">
-                    <li><a class="link" onclick="nav('hash', this)"><span class="icon">#️⃣</span>哈希 (MD5)</a></li>
-                    <li><a class="link" onclick="nav('jwt', this)"><span class="icon">🛡️</span>JWT 解析</a></li>
-                    <li><a class="link" onclick="nav('password', this)"><span class="icon">🔑</span>密码生成</a></li>
-                    <li><a class="link" onclick="nav('token', this)"><span class="icon">🎟️</span>Token 生成</a></li>
-                    <li><a class="link" onclick="nav('uuid', this)"><span class="icon">🆔</span>UUID 生成</a></li>
-                    <li><a class="link" onclick="nav('ssh-key', this)"><span class="icon">🗝️</span>SSH 密钥生成</a></li>
-                    <li><a class="link" onclick="nav('jsenc', this)"><span class="icon">🔒</span>JS 混淆</a></li>
-                </ul>
-            </div>
-            <div class="menu-group">
-                <div class="menu-cat" onclick="toggleGroup(this)"><span>视觉 & 其他</span><span class="menu-arrow">▼</span></div>
-                <ul class="menu-list">
-                    <li><a class="link" onclick="nav('date', this)"><span class="icon">📅</span>时间转换</a></li>
-                    <li><a class="link" onclick="nav('color', this)"><span class="icon">🎨</span>颜色转换</a></li>
-                    <li><a class="link" onclick="nav('qr', this)"><span class="icon">📱</span>二维码生成</a></li>
-                    <li><a class="link" onclick="nav('unit', this)"><span class="icon">⚖️</span>单位换算</a></li>
-                </ul>
-            </div>
-            <div class="menu-group">
-                <div class="menu-cat" onclick="toggleGroup(this)"><span>关于</span><span class="menu-arrow">▼</span></div>
-                <ul class="menu-list">
-                    <li><a class="link" onclick="nav('disclaimer', this)"><span class="icon">📜</span>免责声明</a></li>
-                </ul>
-            </div>
+        <div class="search-wrap">
+            <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M16.5 16.5 21 21"></path></svg>
+            <input type="text" id="menu-search" placeholder="搜索工具…" autocomplete="off" oninput="filterMenu(this.value)">
+            <kbd class="search-kbd">/</kbd>
         </div>
+        <nav class="menu" id="menu" aria-label="工具导航">
+            <div class="menu-group" data-name="开发 &amp; 运维">
+                <button class="menu-cat" type="button" onclick="toggleGroup(this)" aria-expanded="true">
+                    <span class="cat-name">开发 &amp; 运维</span>
+                    <span class="cat-count">0</span>
+                    <svg class="menu-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+                </button>
+                <ul class="menu-list">
+                    <li><a class="link" data-tool="whoami" onclick="nav('whoami', this)"><span class="icon">🆔</span><span class="label">IP &amp; 请求信息</span></a></li>
+                    <li><a class="link active" data-tool="sql" onclick="nav('sql', this)"><span class="icon">🗄️</span><span class="label">SQL 格式化</span></a></li>
+                    <li><a class="link" data-tool="cron" onclick="nav('cron', this)"><span class="icon">⏰</span><span class="label">Cron 生成</span></a></li>
+                    <li><a class="link" data-tool="subnet" onclick="nav('subnet', this)"><span class="icon">🌐</span><span class="label">网络子网计算</span></a></li>
+                    <li><a class="link" data-tool="diff" onclick="nav('diff', this)"><span class="icon">⚖️</span><span class="label">文本对比</span></a></li>
+                    <li><a class="link" data-tool="regex" onclick="nav('regex', this)"><span class="icon">🔍</span><span class="label">正则表达式生成</span></a></li>
+                    <li><a class="link" data-tool="dockerfile" onclick="nav('dockerfile', this)"><span class="icon">🐳</span><span class="label">Dockerfile 生成</span></a></li>
+                    <li><a class="link" data-tool="k8s" onclick="nav('k8s', this)"><span class="icon">☸️</span><span class="label">K8s YAML 生成</span></a></li>
+                    <li><a class="link" data-tool="ansible" onclick="nav('ansible', this)"><span class="icon">🅰️</span><span class="label">Ansible YAML 生成</span></a></li>
+                    <li><a class="link" data-tool="nginx" onclick="nav('nginx', this)"><span class="icon">🔧</span><span class="label">Nginx 配置</span></a></li>
+                    <li><a class="link" data-tool="curl" onclick="nav('curl', this)"><span class="icon">🔌</span><span class="label">cURL 生成器</span></a></li>
+                </ul>
+            </div>
+            <div class="menu-group collapsed" data-name="Linux 命令">
+                <button class="menu-cat" type="button" onclick="toggleGroup(this)" aria-expanded="false">
+                    <span class="cat-name">Linux 命令</span>
+                    <span class="cat-count">0</span>
+                    <svg class="menu-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+                </button>
+                <ul class="menu-list">
+                    <li><a class="link" data-tool="k8s-cmd" onclick="nav('k8s-cmd', this)"><span class="icon">⚓</span><span class="label">K8s 常用命令</span></a></li>
+                    <li><a class="link" data-tool="ls" onclick="nav('ls', this)"><span class="icon">📂</span><span class="label">列出文件 (Ls)</span></a></li>
+                    <li><a class="link" data-tool="rsync" onclick="nav('rsync', this)"><span class="icon">🔄</span><span class="label">文件同步 (Rsync)</span></a></li>
+                    <li><a class="link" data-tool="git" onclick="nav('git', this)"><span class="icon">🎋</span><span class="label">Git 命令</span></a></li>
+                    <li><a class="link" data-tool="git-cheat" onclick="nav('git-cheat', this)"><span class="icon">📖</span><span class="label">Git 速查表</span></a></li>
+                    <li><a class="link" data-tool="chmod" onclick="nav('chmod', this)"><span class="icon">🐧</span><span class="label">权限 (Chmod)</span></a></li>
+                    <li><a class="link" data-tool="tar" onclick="nav('tar', this)"><span class="icon">📦</span><span class="label">压缩 (Tar)</span></a></li>
+                    <li><a class="link" data-tool="ps" onclick="nav('ps', this)"><span class="icon">📊</span><span class="label">进程 (Ps)</span></a></li>
+                    <li><a class="link" data-tool="tcpdump" onclick="nav('tcpdump', this)"><span class="icon">📡</span><span class="label">抓包 (Tcpdump)</span></a></li>
+                    <li><a class="link" data-tool="strace" onclick="nav('strace', this)"><span class="icon">🔬</span><span class="label">系统调用 (Strace)</span></a></li>
+                    <li><a class="link" data-tool="iostat" onclick="nav('iostat', this)"><span class="icon">📈</span><span class="label">磁盘 I/O (Iostat)</span></a></li>
+                    <li><a class="link" data-tool="nice" onclick="nav('nice', this)"><span class="icon">⚡</span><span class="label">进程优先级 (Nice)</span></a></li>
+                    <li><a class="link" data-tool="firewall" onclick="nav('firewall', this)"><span class="icon">🔥</span><span class="label">防火墙 (Firewall)</span></a></li>
+                    <li><a class="link" data-tool="systemctl" onclick="nav('systemctl', this)"><span class="icon">⚙️</span><span class="label">服务管理 (Systemctl)</span></a></li>
+                    <li><a class="link" data-tool="find" onclick="nav('find', this)"><span class="icon">🔍</span><span class="label">查找文件 (Find)</span></a></li>
+                    <li><a class="link" data-tool="awk" onclick="nav('awk', this)"><span class="icon">🦅</span><span class="label">文本处理 (Awk)</span></a></li>
+                    <li><a class="link" data-tool="sed" onclick="nav('sed', this)"><span class="icon">✂️</span><span class="label">流编辑 (Sed)</span></a></li>
+                </ul>
+            </div>
+            <div class="menu-group collapsed" data-name="文本处理">
+                <button class="menu-cat" type="button" onclick="toggleGroup(this)" aria-expanded="false">
+                    <span class="cat-name">文本处理</span>
+                    <span class="cat-count">0</span>
+                    <svg class="menu-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+                </button>
+                <ul class="menu-list">
+                    <li><a class="link" data-tool="fake-user" onclick="nav('fake-user', this)"><span class="icon">👤</span><span class="label">虚拟身份生成</span></a></li>
+                    <li><a class="link" data-tool="lorem" onclick="nav('lorem', this)"><span class="icon">📝</span><span class="label">Lorem Ipsum</span></a></li>
+                    <li><a class="link" data-tool="cc" onclick="nav('cc', this)"><span class="icon">💳</span><span class="label">信用卡生成</span></a></li>
+                    <li><a class="link" data-tool="case" onclick="nav('case', this)"><span class="icon">Aa</span><span class="label">变量命名转换</span></a></li>
+                    <li><a class="link" data-tool="escape" onclick="nav('escape', this)"><span class="icon">🔣</span><span class="label">文本转义</span></a></li>
+                    <li><a class="link" data-tool="json" onclick="nav('json', this)"><span class="icon">📋</span><span class="label">JSON 工具</span></a></li>
+                    <li><a class="link" data-tool="base64" onclick="nav('base64', this)"><span class="icon">📦</span><span class="label">Base64 转换</span></a></li>
+                    <li><a class="link" data-tool="url" onclick="nav('url', this)"><span class="icon">🔗</span><span class="label">URL 编解码</span></a></li>
+                    <li><a class="link" data-tool="url-parser" onclick="nav('url-parser', this)"><span class="icon">🧩</span><span class="label">URL 解析器</span></a></li>
+                    <li><a class="link" data-tool="yaml" onclick="nav('yaml', this)"><span class="icon">⚙️</span><span class="label">YAML 转 TOML</span></a></li>
+                    <li><a class="link" data-tool="toml2yaml" onclick="nav('toml2yaml', this)"><span class="icon">⚙️</span><span class="label">TOML 转 YAML</span></a></li>
+                </ul>
+            </div>
+            <div class="menu-group collapsed" data-name="安全 &amp; 加密">
+                <button class="menu-cat" type="button" onclick="toggleGroup(this)" aria-expanded="false">
+                    <span class="cat-name">安全 &amp; 加密</span>
+                    <span class="cat-count">0</span>
+                    <svg class="menu-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+                </button>
+                <ul class="menu-list">
+                    <li><a class="link" data-tool="hash" onclick="nav('hash', this)"><span class="icon">#️⃣</span><span class="label">哈希 (MD5)</span></a></li>
+                    <li><a class="link" data-tool="jwt" onclick="nav('jwt', this)"><span class="icon">🛡️</span><span class="label">JWT 解析</span></a></li>
+                    <li><a class="link" data-tool="password" onclick="nav('password', this)"><span class="icon">🔑</span><span class="label">密码生成</span></a></li>
+                    <li><a class="link" data-tool="token" onclick="nav('token', this)"><span class="icon">🎟️</span><span class="label">Token 生成</span></a></li>
+                    <li><a class="link" data-tool="uuid" onclick="nav('uuid', this)"><span class="icon">🆔</span><span class="label">UUID 生成</span></a></li>
+                    <li><a class="link" data-tool="ssh-key" onclick="nav('ssh-key', this)"><span class="icon">🗝️</span><span class="label">SSH 密钥生成</span></a></li>
+                    <li><a class="link" data-tool="jsenc" onclick="nav('jsenc', this)"><span class="icon">🔒</span><span class="label">JS 混淆</span></a></li>
+                </ul>
+            </div>
+            <div class="menu-group collapsed" data-name="视觉 &amp; 其他">
+                <button class="menu-cat" type="button" onclick="toggleGroup(this)" aria-expanded="false">
+                    <span class="cat-name">视觉 &amp; 其他</span>
+                    <span class="cat-count">0</span>
+                    <svg class="menu-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+                </button>
+                <ul class="menu-list">
+                    <li><a class="link" data-tool="date" onclick="nav('date', this)"><span class="icon">📅</span><span class="label">时间转换</span></a></li>
+                    <li><a class="link" data-tool="color" onclick="nav('color', this)"><span class="icon">🎨</span><span class="label">颜色转换</span></a></li>
+                    <li><a class="link" data-tool="qr" onclick="nav('qr', this)"><span class="icon">📱</span><span class="label">二维码生成</span></a></li>
+                    <li><a class="link" data-tool="unit" onclick="nav('unit', this)"><span class="icon">⚖️</span><span class="label">单位换算</span></a></li>
+                </ul>
+            </div>
+            <div class="menu-group collapsed" data-name="关于">
+                <button class="menu-cat" type="button" onclick="toggleGroup(this)" aria-expanded="false">
+                    <span class="cat-name">关于</span>
+                    <span class="cat-count">0</span>
+                    <svg class="menu-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+                </button>
+                <ul class="menu-list">
+                    <li><a class="link" data-tool="disclaimer" onclick="nav('disclaimer', this)"><span class="icon">📜</span><span class="label">免责声明</span></a></li>
+                </ul>
+            </div>
+            <div class="menu-empty" id="menu-empty" hidden>没有找到匹配的工具</div>
+        </nav>
+        <div class="sidebar-foot">按 <kbd>/</kbd> 快速搜索工具</div>
     </aside>
+    <div class="backdrop" id="backdrop" onclick="closeMenu()"></div>
+    <button class="hamburger" type="button" onclick="openMenu()" aria-label="打开菜单" aria-controls="sidebar">☰</button>
 
     <main class="main">
         <div id="whoami" class="panel">
@@ -613,12 +760,13 @@ pub fn get_homepage() -> String {
                 <div><div class="cron-label">小时 (0-23)</div><input id="c-h" value="*" oninput="upCron()"></div>
                 <div><div class="cron-label">日期 (1-31)</div><input id="c-d" value="*" oninput="upCron()"></div>
                 <div><div class="cron-label">月份 (1-12)</div><input id="c-mo" value="*" oninput="upCron()"></div>
-                <div><div class="cron-label">星期 (0-6)</div><input id="c-w" value="*" oninput="upCron()"></div>
+                <div><div class="cron-label">星期 (0-6，0=周日)</div><input id="c-w" value="*" oninput="upCron()"></div>
             </div>
             <div class="row">
-                <input id="cron-res" style="color:var(--primary); font-weight:bold; font-size:16px;" readonly>
+                <input id="cron-res" style="flex:1; width:auto; min-width:0; color:var(--primary); font-weight:bold; font-size:16px; font-family:ui-monospace,SFMono-Regular,monospace; letter-spacing:1px;" readonly>
                 <button class="btn" onclick="doCron()">验证 & 预览</button>
             </div>
+            <div id="cron-meta" style="font-size:12px; color:#64748b; font-family:ui-monospace,monospace; margin:-8px 0 14px;"></div>
             <div class="result-card"><div class="result-label">未来执行时间 (UTC)</div><div class="result-val" id="cron-out" style="white-space:pre-line;">...</div></div>
         </div>
 
@@ -1854,13 +2002,88 @@ enabled = true"></textarea></div><div class="editor-box"><div class="editor-head
 
     <script>
         // Core
-        function toggleGroup(el) { el.parentElement.classList.toggle('collapsed'); }
-        function nav(id, el) { 
-            document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active')); 
-            document.getElementById(id).classList.add('active'); 
-            document.querySelectorAll('.link').forEach(l=>l.classList.remove('active')); 
-            el.classList.add('active'); 
+        // ---- 侧边栏 ----
+        const LS_KEY = 'rt_toolbox_ui';
+        function uiState() { try { return JSON.parse(localStorage.getItem(LS_KEY)) || {}; } catch (e) { return {}; } }
+        function saveState(patch) { const st = uiState(); Object.assign(st, patch); try { localStorage.setItem(LS_KEY, JSON.stringify(st)); } catch (e) {} }
+        function setGroupCollapsed(group, collapsed) {
+            group.classList.toggle('collapsed', collapsed);
+            const btn = group.querySelector('.menu-cat');
+            if (btn) btn.setAttribute('aria-expanded', String(!collapsed));
         }
+        function toggleGroup(el) {
+            const group = el.closest('.menu-group');
+            setGroupCollapsed(group, !group.classList.contains('collapsed'));
+            saveState({ collapsedGroups: [...document.querySelectorAll('.menu-group.collapsed')].map(g => g.dataset.name) });
+        }
+        function filterMenu(q) {
+            q = (q || '').trim().toLowerCase();
+            const menu = document.getElementById('menu');
+            menu.classList.toggle('filtering', !!q);
+            let total = 0;
+            document.querySelectorAll('.menu-group').forEach(g => {
+                let hits = 0;
+                g.querySelectorAll('.link').forEach(a => {
+                    const ok = !q || (a.dataset.tool + ' ' + a.textContent).toLowerCase().includes(q);
+                    a.parentElement.hidden = !ok;
+                    if (ok) hits++;
+                });
+                g.hidden = hits === 0;
+                const badge = g.querySelector('.cat-count');
+                if (badge) badge.textContent = q ? hits : (g.dataset.count || hits);
+                total += hits;
+            });
+            document.getElementById('menu-empty').hidden = total > 0;
+        }
+        function nav(id, el, silent) {
+            document.querySelectorAll('.panel.active').forEach(p => p.classList.remove('active'));
+            const panel = document.getElementById(id);
+            if (panel) panel.classList.add('active');
+            document.querySelectorAll('.link.active').forEach(l => l.classList.remove('active'));
+            const link = el || document.querySelector('.link[data-tool="' + id + '"]');
+            if (link) link.classList.add('active');
+            saveState({ active: id });
+            if (!silent) { const main = document.querySelector('.main'); if (main) main.scrollTop = 0; }
+            closeMenu();
+        }
+        function openMenu() {
+            document.getElementById('sidebar').classList.add('open');
+            document.getElementById('backdrop').classList.add('show');
+        }
+        function closeMenu() {
+            document.getElementById('sidebar').classList.remove('open');
+            document.getElementById('backdrop').classList.remove('show');
+        }
+        function initMenu() {
+            document.querySelectorAll('.menu-group').forEach(g => {
+                const n = g.querySelectorAll('.link').length;
+                g.dataset.count = n;
+                const badge = g.querySelector('.cat-count');
+                if (badge) badge.textContent = n;
+            });
+            document.getElementById('menu-total').textContent = document.querySelectorAll('.menu .link').length;
+            const saved = uiState();
+            if (Array.isArray(saved.collapsedGroups)) {
+                document.querySelectorAll('.menu-group').forEach(g => setGroupCollapsed(g, saved.collapsedGroups.includes(g.dataset.name)));
+            }
+            if (saved.active && document.getElementById(saved.active)) {
+                nav(saved.active, document.querySelector('.link[data-tool="' + saved.active + '"]'), true);
+            }
+            const active = document.querySelector('.link.active');
+            if (active) {
+                const group = active.closest('.menu-group');
+                if (group && group.classList.contains('collapsed')) setGroupCollapsed(group, false);
+                active.scrollIntoView({ block: 'nearest' });
+            }
+        }
+        document.addEventListener('keydown', e => {
+            const tag = (e.target.tagName || '').toLowerCase();
+            const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable;
+            if (e.key === '/' && !typing) { e.preventDefault(); document.getElementById('menu-search').focus(); }
+            if (e.key === 'Escape') { closeMenu(); }
+        });
+        initMenu();
+
         function toast(m, t='success') { 
             const el = document.getElementById('toast'); 
             el.innerText = m; 
@@ -1890,21 +2113,7 @@ enabled = true"></textarea></div><div class="editor-box"><div class="editor-head
             } 
         }
 
-        // Menu Filter
-        function filterMenu() {
-            const v = document.getElementById('menu-search').value.toLowerCase();
-            document.querySelectorAll('.link').forEach(l => {
-                const t = l.innerText.toLowerCase();
-                const match = t.includes(v);
-                // 隐藏父级 li 元素以保持布局整洁
-                l.parentElement.style.display = match ? 'block' : 'none';
-            });
-            document.querySelectorAll('.menu-group').forEach(g => {
-                const visible = Array.from(g.querySelectorAll('.link')).some(l => l.parentElement.style.display !== 'none');
-                g.style.display = visible ? 'block' : 'none';
-                if(v && visible) g.classList.remove('collapsed');
-            });
-        }
+        // Menu Filter 已合并到上方侧边栏脚本（新版实现带分组计数与空状态）
 
         // Logic
         let qrLogo = null;
@@ -2161,21 +2370,28 @@ enabled = true"></textarea></div><div class="editor-box"><div class="editor-head
         }
         function upCron() { document.getElementById('cron-res').value=['c-m','c-h','c-d','c-mo','c-w'].map(k=>document.getElementById(k).value||'*').join(' '); }
         async function doCron() { 
-          let v=document.getElementById('cron-res').value;
+          let v=document.getElementById('cron-res').value.trim();
+          const out=document.getElementById('cron-out'), meta=document.getElementById('cron-meta');
           if(!v) {
             toast('请输入 Cron 表达式', 'error');
-            document.getElementById('cron-out').innerText='';
+            out.innerText=''; meta.innerText='';
             return;
           }
           try {
             let d=await post('/cron',{cron:v});
-            document.getElementById('cron-out').innerText=d.valid?d.next_runs.join('\n'):d.error;
-            if(!d.valid) {
+            meta.innerText = d.valid && d.normalized ? '已归一化为 6 段：'+d.normalized : '';
+            if(d.valid){
+              let lines=d.next_runs.slice();
+              if(d.hint) lines.push('', 'ℹ '+d.hint);
+              out.innerText=lines.join('\n');
+              toast(d.hint && !d.next_runs.length ? '表达式有效，但永远不会触发' : '表达式有效');
+            } else {
+              out.innerText=d.error;
               toast('Cron 表达式格式错误', 'error');
             }
           } catch(e) {
             toast('Cron 验证失败', 'error');
-            document.getElementById('cron-out').innerText='';
+            out.innerText=''; meta.innerText='';
           }
         }
         async function doMd5() { 

@@ -13,7 +13,15 @@ pub struct DiffResponse { pub chunks: Vec<DiffChunk> }
 #[derive(Deserialize)]
 pub struct CronRequest { pub cron: String }
 #[derive(Serialize)]
-pub struct CronResponse { pub valid: bool, pub next_runs: Vec<String>, pub error: String }
+pub struct CronResponse {
+    pub valid: bool,
+    pub next_runs: Vec<String>,
+    pub error: String,
+    /// 补充说明：永远不会触发、预览被截断等
+    pub hint: String,
+    /// 归一化后的 6 段表达式（补秒字段、星期换算后的结果）
+    pub normalized: String,
+}
 
 #[derive(Deserialize)]
 pub struct SubnetRequest { pub ip: String, pub cidr: u8 }
