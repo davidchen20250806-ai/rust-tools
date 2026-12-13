@@ -507,3 +507,38 @@ fn tcpdump_command_is_valid() {
         }
     }
 }
+
+#[test]
+fn common_regex_templates_are_correct() {
+    let cases: [(&str, &[(&str, usize)]); 9] = [
+        ("email", &[("a.b+tag@example.com", 1), ("not-an-email", 0), ("a@b", 0)]),
+        ("phone_cn", &[("13800138000", 1), ("12800138000", 0), ("1380013800", 0)]),
+        ("id_cn", &[("11010519491231002X", 1), ("11010519491231002", 0), ("01010519491231002X", 0)]),
+        ("ipv4", &[
+            ("192.168.2.1", 1),
+            ("255.255.255.255", 1),
+            ("0.0.0.0", 1),
+            ("192.168.2.256", 0),
+            ("01.2.3.4", 0),
+            ("1.2.3", 0),
+        ]),
+        ("url", &[("https://example.com/a?b=1", 1), ("http://a.b", 1), ("ftp://x", 0)]),
+        ("date", &[("2024-02-29", 1), ("2024-13-01", 0), ("2024-1-1", 0)]),
+        ("hex_color", &[("#fff", 1), ("#A1B2C3", 1), ("fff", 1), ("#ggg", 0)]),
+        ("chinese", &[("中文测试", 1), ("abc中文", 0)]),
+        ("html_tag", &[("<div>", 1), ("<a href=\"x\">", 1), ("div", 0)]),
+    ];
+    for (key, samples) in cases {
+        let pattern = utils::get_common_regex(key);
+        assert!(!pattern.is_empty(), "{key} 模板为空");
+        for (text, expect) in samples {
+            let r = utils::test_regex(pattern, text);
+            assert!(r.error.is_none(), "{key} 正则无法编译: {:?}", r.error);
+            assert_eq!(r.count, *expect, "{key} 对 {text:?} 期望 {expect} 个匹配，实际 {}（pattern={pattern}）", r.count);
+        }
+    }
+    // 面板里所有选项都必须有模板
+    for key in ["email", "phone_cn", "id_cn", "ipv4", "url", "date", "password", "hex_color", "chinese", "html_tag"] {
+        assert!(!utils::get_common_regex(key).is_empty(), "{key} 缺少模板");
+    }
+}

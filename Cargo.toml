@@ -1,7 +1,7 @@
 [package]
 name = "my-rust-worker"
 version = "0.1.0"
-edition = "2018"
+edition = "2021"
 # ⚠️ 注意：authors 字段已被删除，请不要加回来，否则会报错
 
 [lib]

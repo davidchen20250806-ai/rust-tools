@@ -2207,7 +2207,7 @@ enabled = true"></textarea></div><div class="editor-box"><div class="editor-head
                 } else {
                     document.getElementById('reg-r').value = '';
                     document.getElementById('reg-count').innerText = '(0)';
-                    toast('❌ 未匹配到任何内容', 'error');
+                    toast('❌ 未匹配到任何内容（输入不符合该正则）', 'error');
                 }
             } catch(e) {
                 document.getElementById('reg-r').value = e.message;

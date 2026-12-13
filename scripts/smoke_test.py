@@ -247,6 +247,18 @@ CASES = [
     ("/api/regex-gen", {"key": "email"},
      lambda d: (need("@" in d["pattern"], d["pattern"]), "email pattern")[1]),
 
+    # IPv4 模板：192.168.2.256 不合法，不能匹配
+    ("/api/regex", {"pattern": r"^(25[0-5]|2[0-4]\d|1\d{2}|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d{2}|[1-9]?\d)){3}$",
+                    "text": "192.168.2.256"},
+     lambda d: (need(d["count"] == 0, f"256 被误判为合法: {d['matches']}"), "rejected")[1]),
+
+    ("/api/regex-gen", {"key": "ipv4"},
+     lambda d: (need(d["pattern"].startswith("^"), d["pattern"]), "ipv4 pattern")[1]),
+
+    # 面板上的每个模板都必须有内容（曾有一半返回空串）
+    ("/api/regex-gen", {"key": "id_cn"},
+     lambda d: (need(len(d["pattern"]) > 10, f"id_cn 模板为空: {d['pattern']}"), "id_cn pattern")[1]),
+
     ("/api/escape", {"text": "<a>", "mode": "html_enc"},
      lambda d: (need(d["result"] == "&lt;a&gt;", d["result"]), "escaped")[1]),
 
